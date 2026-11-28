@@ -2646,7 +2646,7 @@ IOReturn RTWUSBController::radioScanStart(const uint32_t *channels, const uint32
             ic.ic_flags &= ~IEEE80211_F_ASCAN;
         if (channels && count) {
             const uint32_t n = *count;
-            uint8_t filtered[IEEE80211_CHAN_BYTES]{};
+            uint8_t filtered[sizeof(ic.ic_chan_scan)]{};
             bool any = false;
             for (uint32_t i = 0; i < n; ++i) {
                 const uint32_t c = channels[i];
