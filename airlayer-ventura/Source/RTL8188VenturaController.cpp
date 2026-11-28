@@ -1026,8 +1026,8 @@ void RTL8188VenturaController::finishScan()
         sr->asr_channel.flags = chanFlags(b->band, RTL_RADIO_BW_20) | APPLE80211_C_FLAG_ACTIVE;
         sr->asr_noise = -95;
         sr->asr_rssi = b->rssi_dbm;
-        sr->asr_beacon_int = b->intval;
-        sr->asr_cap = b->capinfo;
+        sr->asr_beacon_int = (int16_t)b->intval;
+        sr->asr_cap = (int16_t)b->capinfo;
         memcpy(sr->asr_bssid, b->bssid, 6);
         sr->asr_ssid_len = (b->ssid_len <= 32) ? b->ssid_len : 32;
         memcpy(sr->asr_ssid, b->ssid, sr->asr_ssid_len);
@@ -1047,7 +1047,7 @@ void RTL8188VenturaController::finishScan()
         if (ieLen > RTL_RADIO_MAX_IES)
             ieLen = RTL_RADIO_MAX_IES;
         memcpy(_scanIes[out], b->ies, ieLen);
-        sr->asr_ie_len = ieLen;
+        sr->asr_ie_len = (int16_t)ieLen;
         sr->asr_ie_data = _scanIes[out];
         out++;
     }

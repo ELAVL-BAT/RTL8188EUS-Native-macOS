@@ -67,6 +67,7 @@
 #endif
 #include <IOKit/80211/apple80211_var.h>
 #include <IOKit/80211/apple80211_ioctl.h>
+class IO80211FlowQueue;
 #include <IOKit/80211/IO80211Interface.h>
 #include <IOKit/80211/IO80211Controller.h>
 #if __has_include(<IOKit/80211/IO80211WorkLoop.h>)
