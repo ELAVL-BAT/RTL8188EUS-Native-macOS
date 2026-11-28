@@ -583,14 +583,32 @@ public:
 #endif /* MacKernelSDK vs standalone */
 
 /* ---- Supplemental defines shared across both header modes ---- */
+#ifndef APPLE80211_IOC_LOCALE
+#define APPLE80211_IOC_LOCALE 28
+#endif
+#ifndef APPLE80211_IOC_ASSOCIATE_RESULT
+#define APPLE80211_IOC_ASSOCIATE_RESULT 21
+#endif
+#ifndef APPLE80211_IOC_STA_DISASSOCIATE
+#define APPLE80211_IOC_STA_DISASSOCIATE 75
+#endif
 #ifndef APPLE80211_IOC_SCAN_REQ_MULTIPLE
 #define APPLE80211_IOC_SCAN_REQ_MULTIPLE 86
 #endif
+#ifndef APPLE80211_IOC_SCANCACHE_CLEAR
+#define APPLE80211_IOC_SCANCACHE_CLEAR 90
+#endif
 #ifndef APPLE80211_IOC_LINK_CHANGED_EVENT_DATA
-#define APPLE80211_IOC_LINK_CHANGED_EVENT_DATA 90
+#define APPLE80211_IOC_LINK_CHANGED_EVENT_DATA 156
 #endif
 #ifndef APPLE80211_IOC_HW_SUPPORTED_CHANNELS
 #define APPLE80211_IOC_HW_SUPPORTED_CHANNELS 254
+#endif
+#ifndef APPLE80211_LOCALE_FCC
+#define APPLE80211_LOCALE_FCC 1
+#endif
+#ifndef APPLE80211_RESULT_SUCCESS
+#define APPLE80211_RESULT_SUCCESS 0
 #endif
 #ifndef APPLE80211_C_FLAG_80MHZ
 #define APPLE80211_C_FLAG_80MHZ 0x00000400
@@ -598,5 +616,49 @@ public:
 #ifndef APPLE80211_AUTHTYPE_WPA3_SAE
 #define APPLE80211_AUTHTYPE_WPA3_SAE 0x1000
 #endif
+
+/*
+ * macOS 12+ / Ventura (IO80211FamilyLegacy 1200.12.2b1) apple80211_scan_result
+ * layout: 140-byte fixed header + 1024-byte inline IE buffer = 1164 bytes.
+ * Acidanthera's MacKernelSDK still declares the pre-Monterey pointer layout,
+ * so we define the exact 1164-byte packed struct used by Ventura airportd.
+ */
+struct rtl_ventura_scan_result {
+    uint32_t                  version;
+    struct apple80211_channel asr_channel;
+    int16_t                   asr_unk;
+    int16_t                   asr_noise;
+    int16_t                   asr_snr;
+    int16_t                   asr_rssi;
+    int16_t                   asr_beacon_int;
+    int16_t                   asr_cap;
+    uint8_t                   asr_bssid[6];
+    uint8_t                   asr_nrates;
+    uint8_t                   asr_nr_unk;
+    uint32_t                  asr_rates[APPLE80211_MAX_RATES];
+    uint8_t                   asr_ssid_len;
+    uint8_t                   asr_ssid[APPLE80211_MAX_SSID_LEN];
+    int16_t                   unk;
+    uint8_t                   unk2;
+    uint32_t                  asr_age;
+    uint16_t                  unk3;
+    int16_t                   asr_ie_len;
+    uint8_t                   asr_ie_data[1024];
+} __attribute__((packed));
+
+static_assert(sizeof(struct rtl_ventura_scan_result) == 1164,
+              "rtl_ventura_scan_result must be 1164 bytes for macOS 13 Ventura");
+static_assert(__offsetof(struct rtl_ventura_scan_result, asr_ie_data) == 0x8C,
+              "rtl_ventura_scan_result::asr_ie_data must start at offset 0x8C");
+
+struct rtl_ventura_locale_data {
+    uint32_t version;
+    uint32_t locale;
+};
+
+struct rtl_ventura_assoc_result_data {
+    uint32_t version;
+    uint32_t result;
+};
 
 #endif /* _IO80211_VENTURA_H */

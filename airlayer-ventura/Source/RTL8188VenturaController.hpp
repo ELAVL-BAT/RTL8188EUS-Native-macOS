@@ -90,8 +90,7 @@ private:
     uint32_t                 _scanCh[kScanReqMax];
     uint32_t                 _scanChCount;
     struct rtl_radio_bss    *_scanBss;
-    struct apple80211_scan_result *_scanResults;
-    uint8_t                (*_scanIes)[RTL_RADIO_MAX_IES];
+    struct rtl_ventura_scan_result *_scanResults;
     uint32_t                 _scanCount;
     uint32_t                 _scanCursor;
 

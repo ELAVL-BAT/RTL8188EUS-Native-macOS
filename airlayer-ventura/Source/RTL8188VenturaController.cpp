@@ -38,7 +38,7 @@ OSDefineMetaClassAndStructors(RTL8188VenturaController, IO80211Controller)
 #define kAwdlDiagProp    "RTLAwdlVenturaDiag"
 #define kFpProp          "RTLAirVenturaFingerprint"
 
-#define ERR_NOT_ASSOCIATED ((SInt32)0xE0821803)
+#define ERR_NOT_ASSOCIATED ((SInt32)6) /* ENXIO, matches classic IO80211 drivers */
 
 namespace {
 
@@ -441,12 +441,11 @@ bool RTL8188VenturaController::start(IOService *provider)
     _rxDrainCall = thread_call_allocate(&RTL8188VenturaController::rxDrainEntry, this);
     _awdlDiagCall = thread_call_allocate(&RTL8188VenturaController::awdlDiagEntry, this);
     _scanBss = (struct rtl_radio_bss *)IOMallocZero(sizeof(*_scanBss) * kScanMax);
-    _scanResults = (struct apple80211_scan_result *)IOMallocZero(sizeof(*_scanResults) * kScanMax);
-    _scanIes = (uint8_t (*)[RTL_RADIO_MAX_IES])IOMallocZero(sizeof(*_scanIes) * kScanMax);
+    _scanResults = (struct rtl_ventura_scan_result *)IOMallocZero(sizeof(*_scanResults) * kScanMax);
 
     if (!_symTx || !_symTx80211 || !_lock || !_rxLock || !_awdlDiagLock ||
         !_pollCall || !_rxDrainCall || !_awdlDiagCall ||
-        !_scanBss || !_scanResults || !_scanIes) {
+        !_scanBss || !_scanResults) {
         logMsg("resource allocation failed");
         OSSafeReleaseNULL(_radio);
         return false;
@@ -455,8 +454,8 @@ bool RTL8188VenturaController::start(IOService *provider)
     _power = 1;
     _authLower = APPLE80211_AUTHTYPE_OPEN;
     _authUpper = APPLE80211_AUTHTYPE_NONE;
-    _countryCode[0] = 'X';
-    _countryCode[1] = 'Z';
+    _countryCode[0] = 'U';
+    _countryCode[1] = 'S';
     _countryCode[2] = '\0';
 
     if (!super::start(provider)) {
@@ -534,10 +533,6 @@ void RTL8188VenturaController::free()
     if (_scanResults) {
         IOFree(_scanResults, sizeof(*_scanResults) * kScanMax);
         _scanResults = nullptr;
-    }
-    if (_scanIes) {
-        IOFree(_scanIes, sizeof(*_scanIes) * kScanMax);
-        _scanIes = nullptr;
     }
     if (_lock) {
         IOLockFree(_lock);
@@ -1018,15 +1013,17 @@ void RTL8188VenturaController::finishScan()
         if (!asked)
             continue;
 
-        struct apple80211_scan_result *sr = &_scanResults[out];
+        struct rtl_ventura_scan_result *sr = &_scanResults[out];
         bzero(sr, sizeof(*sr));
         sr->version = APPLE80211_VERSION;
         sr->asr_channel.version = APPLE80211_VERSION;
         sr->asr_channel.channel = b->channel;
-        sr->asr_channel.flags = chanFlags(b->band, RTL_RADIO_BW_20) | APPLE80211_C_FLAG_ACTIVE;
+        sr->asr_channel.flags = ((b->band == RTL_RADIO_BAND_5G) ? APPLE80211_C_FLAG_5GHZ : APPLE80211_C_FLAG_2GHZ)
+                              | APPLE80211_C_FLAG_ACTIVE | APPLE80211_C_FLAG_20MHZ;
         sr->asr_noise = -95;
         sr->asr_rssi = b->rssi_dbm;
-        sr->asr_beacon_int = (int16_t)b->intval;
+        sr->asr_snr = (b->rssi_dbm > -95) ? (int16_t)(b->rssi_dbm + 95) : 0;
+        sr->asr_beacon_int = (int16_t)(b->intval ? b->intval : 100);
         sr->asr_cap = (int16_t)b->capinfo;
         memcpy(sr->asr_bssid, b->bssid, 6);
         sr->asr_ssid_len = (b->ssid_len <= 32) ? b->ssid_len : 32;
@@ -1044,11 +1041,10 @@ void RTL8188VenturaController::finishScan()
             sr->asr_rates[k] = rt[k];
 
         uint16_t ieLen = b->ies_len;
-        if (ieLen > RTL_RADIO_MAX_IES)
-            ieLen = RTL_RADIO_MAX_IES;
-        memcpy(_scanIes[out], b->ies, ieLen);
+        if (ieLen > sizeof(sr->asr_ie_data))
+            ieLen = sizeof(sr->asr_ie_data);
+        memcpy(sr->asr_ie_data, b->ies, ieLen);
         sr->asr_ie_len = (int16_t)ieLen;
-        sr->asr_ie_data = _scanIes[out];
         out++;
     }
 
@@ -1058,7 +1054,7 @@ void RTL8188VenturaController::finishScan()
     _scanServe = false;
     IOLockUnlock(_lock);
 
-    char cc[2] = { 'X', 'Z' };
+    char cc[2] = { 'U', 'S' };
     if (extractCountryCode(cc)) {
         _countryCode[0] = cc[0];
         _countryCode[1] = cc[1];
@@ -1409,6 +1405,22 @@ SInt32 RTL8188VenturaController::handleGet(int req, IO80211Interface *, void *da
         return getCARD_CAPABILITIES((struct apple80211_capability_data *)data);
     case APPLE80211_IOC_COUNTRY_CODE:
         return getCOUNTRY_CODE((struct apple80211_country_code_data *)data);
+    case APPLE80211_IOC_LOCALE: {
+        auto *ld = (struct rtl_ventura_locale_data *)data;
+        ld->version = APPLE80211_VERSION;
+        ld->locale = APPLE80211_LOCALE_FCC;
+        return kIOReturnSuccess;
+    }
+    case APPLE80211_IOC_ASSOCIATE_RESULT: {
+        auto *ar = (struct rtl_ventura_assoc_result_data *)data;
+        bzero(ar, sizeof(*ar));
+        ar->version = APPLE80211_VERSION;
+        if (_phase == kLinked) {
+            ar->result = APPLE80211_RESULT_SUCCESS;
+            return kIOReturnSuccess;
+        }
+        return 5;
+    }
     case APPLE80211_IOC_RSSI:
         return getRSSI((struct apple80211_rssi_data *)data);
     case APPLE80211_IOC_NOISE:
@@ -1466,7 +1478,13 @@ SInt32 RTL8188VenturaController::handleSet(int req, IO80211Interface *, void *da
     case APPLE80211_IOC_ASSOCIATE:
         return setASSOCIATE((struct apple80211_assoc_data *)data);
     case APPLE80211_IOC_DISASSOCIATE:
+    case APPLE80211_IOC_STA_DISASSOCIATE:
         return setDISASSOCIATE(data);
+    case APPLE80211_IOC_SCANCACHE_CLEAR:
+        IOLockLock(_lock);
+        _scanCursor = 0;
+        IOLockUnlock(_lock);
+        return kIOReturnSuccess;
     case APPLE80211_IOC_CIPHER_KEY:
         return setCIPHER_KEY((struct apple80211_key *)data);
     case APPLE80211_IOC_POWERSAVE:
@@ -1921,15 +1939,14 @@ SInt32 RTL8188VenturaController::getSCAN_RESULT(struct apple80211_scan_result **
         return kIOReturnBadArgument;
 
     IOLockLock(_lock);
-    if (*sr == nullptr)
-        _scanCursor = 0;
     if (_scanCursor >= _scanCount) {
         *sr = nullptr;
         _scanCursor = 0;
+        bool empty = (_scanCount == 0);
         IOLockUnlock(_lock);
-        return -1;
+        return empty ? 12 : 5;
     }
-    *sr = &_scanResults[_scanCursor++];
+    *sr = (struct apple80211_scan_result *)&_scanResults[_scanCursor++];
     IOLockUnlock(_lock);
     return kIOReturnSuccess;
 }
