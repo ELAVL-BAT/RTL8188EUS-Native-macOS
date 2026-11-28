@@ -42,8 +42,8 @@
 	<string>Copyright (c) 2026 DrogaBox / RTL8188EUS-Native-macOS. GPL-2.0.</string>
 	<key>OSBundleLibraries</key>
 	<dict>
-		<key>com.apple.iokit.IO80211Family</key>
-		<string>1.0</string>
+		<key>com.apple.iokit.IO80211FamilyLegacy</key>
+		<string>600.0</string>
 		<key>com.apple.iokit.IONetworkingFamily</key>
 		<string>1.5.0</string>
 		<key>com.apple.kpi.bsd</key>

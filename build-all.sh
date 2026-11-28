@@ -131,6 +131,18 @@ if [[ "$BUILD_TAHOE" -eq 1 ]]; then
   fi
 fi
 
+if [[ -f "$ROOT/bluetooth-csr8510/CSR8510USBConfig/build_csr8510_config.sh" ]]; then
+  echo "== [5/5] Building CSR8510USBConfig.kext (macOS 12+ CSR8510 USB config helper) =="
+  (cd "$ROOT/bluetooth-csr8510/CSR8510USBConfig" && bash ./build_csr8510_config.sh)
+  if [[ ! -d "$ROOT/bluetooth-csr8510/CSR8510USBConfig/Build/CSR8510USBConfig.kext" ]]; then
+    echo "[ERROR] Expected bluetooth-csr8510/CSR8510USBConfig/Build/CSR8510USBConfig.kext not found" >&2
+    exit 1
+  fi
+  rm -rf "$ROOT/Release/CSR8510USBConfig.kext"
+  cp -R "$ROOT/bluetooth-csr8510/CSR8510USBConfig/Build/CSR8510USBConfig.kext" "$ROOT/Release/"
+  SUM_FILES+=("$ROOT/Release/CSR8510USBConfig.kext/Contents/MacOS/CSR8510USBConfig")
+fi
+
 echo
 if command -v shasum >/dev/null 2>&1; then
   shasum -a 256 "${SUM_FILES[@]}"

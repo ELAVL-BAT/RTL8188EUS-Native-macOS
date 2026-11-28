@@ -31,7 +31,13 @@ jobs:
         run: |
           plutil -lint kext/Info.plist
           plutil -lint bluetooth-csr8510/*.plist
+          if [ -f bluetooth-csr8510/CSR8510USBConfig/Info.plist ]; then
+            plutil -lint bluetooth-csr8510/CSR8510USBConfig/Info.plist
+          fi
           bash -n build-all.sh build.command bluetooth-csr8510/*.sh
+          if [ -f bluetooth-csr8510/CSR8510USBConfig/build_csr8510_config.sh ]; then
+            bash -n bluetooth-csr8510/CSR8510USBConfig/build_csr8510_config.sh
+          fi
           if [ -f airlayer/build_airlayer.sh ]; then
             bash -n airlayer/build_airlayer.sh
           fi
@@ -43,6 +49,9 @@ jobs:
         run: |
           chmod +x build-all.sh build.command
           chmod +x bluetooth-csr8510/*.sh scripts/*.sh scripts/*.py
+          if [ -f bluetooth-csr8510/CSR8510USBConfig/build_csr8510_config.sh ]; then
+            chmod +x bluetooth-csr8510/CSR8510USBConfig/*.sh
+          fi
           if [ -f airlayer/build_airlayer.sh ]; then chmod +x airlayer/build_airlayer.sh; fi
           if [ -f airlayer-ventura/build_ventura.sh ]; then chmod +x airlayer-ventura/build_ventura.sh; fi
           mkdir -p Release
@@ -100,6 +109,9 @@ jobs:
           if [ -d Release/RTL8188AirLayer.kext ]; then
             ditto -c -k --sequesterRsrc --keepParent Release/RTL8188AirLayer.kext dist/RTL8188AirLayer.kext.zip
           fi
+          if [ -d Release/CSR8510USBConfig.kext ]; then
+            ditto -c -k --sequesterRsrc --keepParent Release/CSR8510USBConfig.kext dist/CSR8510USBConfig.kext.zip
+          fi
           if [ -f Release/rtwradio ]; then
             ditto -c -k --sequesterRsrc --keepParent Release/rtwradio dist/rtwradio.zip
           fi
@@ -126,6 +138,13 @@ jobs:
         with:
           name: RTL8188AirLayer.kext.zip
           path: dist/RTL8188AirLayer.kext.zip
+          if-no-files-found: error
+
+      - name: Upload CSR8510USBConfig.kext.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: CSR8510USBConfig.kext.zip
+          path: dist/CSR8510USBConfig.kext.zip
           if-no-files-found: error
 
       - name: Upload bluetooth-csr8510.zip

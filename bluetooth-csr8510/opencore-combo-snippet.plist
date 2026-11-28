@@ -46,6 +46,24 @@
 			</dict>
 			<dict>
 				<key>Arch</key>
+				<string>Any</string>
+				<key>BundlePath</key>
+				<string>CSR8510USBConfig.kext</string>
+				<key>Comment</key>
+				<string>Configures CSR8510 A10 (0A12:0001, class 224) USB device on macOS 12+ so IOUSBHostInterface nodes spawn for bluetoothd</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/CSR8510USBConfig</string>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string>21.0.0</string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
 				<string>x86_64</string>
 				<key>BundlePath</key>
 				<string>TahoeRealtekWiFi.kext</string>

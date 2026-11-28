@@ -97,7 +97,7 @@ if [[ "$STANDALONE" -eq 1 ]]; then
     EXTRA_DEFINES="-DRTL_VENTURA_STANDALONE_HEADERS=1"
 fi
 
-KCOMMON="-mkernel -arch $ARCH -isysroot $SDK -DKERNEL -D__IO80211_TARGET=130000 $EXTRA_INC -I$KERN \
+KCOMMON="-mkernel -arch $ARCH -isysroot $SDK -DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE -D__PRIVATE_SPI__=1 -D__IO80211_TARGET=130000 $EXTRA_INC -I$KERN \
  -ISource -I../include/rtw $EXTRA_DEFINES \
  -fno-stack-protector -fno-builtin \
  -Wno-deprecated-declarations -Wno-inconsistent-missing-override"
@@ -134,7 +134,7 @@ else
 fi
 
 ld -kext -arch "$ARCH" \
-    -platform_version macos "$SDK_VER" "$SDK_VER" \
+    -platform_version macos 13.0 "$SDK_VER" \
     -o "$KEXT/Contents/MacOS/RTL8188AirLayerVentura" \
     "$OBJ/info.o" "$OBJ/RTL8188VenturaController.o" \
     $KMOD_LIB_FLAG $KEXT_LIB
