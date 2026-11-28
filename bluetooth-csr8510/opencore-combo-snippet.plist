@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>#README</key>
+	<string>Merge these Kernel-&gt;Add, NVRAM-&gt;Add, and NVRAM-&gt;Delete sections into your OpenCore EFI/OC/config.plist. Do NOT load IO80211FamilyLegacy, IOSkywalkFamily, AirPortBrcmNIC, or Broadcom Bluetooth kexts.</string>
+	<key>Kernel</key>
+	<dict>
+		<key>Add</key>
+		<array>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>BundlePath</key>
+				<string>Lilu.kext</string>
+				<key>Comment</key>
+				<string>Required by BlueToolFixup.kext (from Acidanthera/Lilu)</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/Lilu</string>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string></string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>BundlePath</key>
+				<string>BlueToolFixup.kext</string>
+				<key>Comment</key>
+				<string>Required for CSR8510 A10 (0A12:0001) on macOS 12+ (from Acidanthera/BrcmPatchRAM)</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/BlueToolFixup</string>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string>21.0.0</string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>BundlePath</key>
+				<string>TahoeRealtekWiFi.kext</string>
+				<key>Comment</key>
+				<string>RTL8188EUS (2357:010C) USB radio driver + RTLRadioABI provider (must load BEFORE AirLayer)</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/TahoeRealtekWiFi</string>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string>22.0.0</string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>BundlePath</key>
+				<string>RTL8188AirLayerVentura.kext</string>
+				<key>Comment</key>
+				<string>macOS 13 Ventura (Darwin 22.x) IO80211 + AWDL layer. Disable if booting macOS 26 Tahoe.</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/RTL8188AirLayerVentura</string>
+				<key>MaxKernel</key>
+				<string>22.99.99</string>
+				<key>MinKernel</key>
+				<string>22.0.0</string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>BundlePath</key>
+				<string>RTL8188AirLayer.kext</string>
+				<key>Comment</key>
+				<string>macOS 26 Tahoe (Darwin 25.x, or 14/15 rebuilt with gen_io80211.py). Set Enabled=true on Tahoe (or 14/15).</string>
+				<key>Enabled</key>
+				<false/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/RTL8188AirLayer</string>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string>25.0.0</string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+		</array>
+	</dict>
+	<key>NVRAM</key>
+	<dict>
+		<key>Add</key>
+		<dict>
+			<key>7C436110-AB2A-4BBB-A880-FE41995C9F82</key>
+			<dict>
+				<key>#boot-args-note</key>
+				<string>Replace &lt;build&gt; with output of `sw_vers -buildVersion` (e.g. 22G120 for Ventura 13.7.x, 25G342 for Tahoe 26.7.3). For best 2.4 GHz AirDrop reliability, set your router 2.4 GHz Wi-Fi to Channel 6.</string>
+				<key>#boot-args-ventura-example</key>
+				<string>rtlair=2 rtlawdl=1 rtlawdl_tx=1 rtlawdl_mcc=1 rtlawdl_ch=6 rtlawdl_2g_bubble=1 rtlairtrust=22G120</string>
+				<key>#boot-args-tahoe-example</key>
+				<string>rtlair=2 rtlawdl=1 rtlawdl_tx=1 rtlawdl_mcc=1 rtlawdl_ch=6 rtlawdl_2g_bubble=1 rtlairtrust=25G342</string>
+				<key>boot-args</key>
+				<string>rtlair=2 rtlawdl=1 rtlawdl_tx=1 rtlawdl_mcc=1 rtlawdl_ch=6 rtlawdl_2g_bubble=1 rtlairtrust=&lt;build&gt;</string>
+				<key>bluetoothExternalDongleFailed</key>
+				<data>
+				AA==
+				</data>
+				<key>bluetoothInternalControllerInfo</key>
+				<data>
+				AAAAAAAAAAAAAAAAAAA=
+				</data>
+			</dict>
+		</dict>
+		<key>Delete</key>
+		<dict>
+			<key>7C436110-AB2A-4BBB-A880-FE41995C9F82</key>
+			<array>
+				<string>boot-args</string>
+				<string>bluetoothExternalDongleFailed</string>
+				<string>bluetoothInternalControllerInfo</string>
+			</array>
+		</dict>
+	</dict>
+</dict>
+</plist>

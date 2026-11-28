@@ -1,0 +1,14 @@
+{
+  "RTL8821CU": {
+    "file": "rtw8821c_fw.bin",
+    "symbol": "RTW8821CUFirmware",
+    "include": "kext/RTL8821CUFirmware.inc",
+    "bytes": 139472,
+    "sha256": "2ef409bc418549fcf294061dd0cae1fc22fd9da79b60524950b25de18732f3f0",
+    "version": "24.11",
+    "license": "LICENCE.rtlwifi_firmware.txt",
+    "source": "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/rtw88/rtw8821c_fw.bin",
+    "source_ref": "main; exact bytes pinned by SHA256",
+    "representation": "unchanged opaque firmware bytes"
+  }
+}

@@ -1,0 +1,28 @@
+/* Checked lifecycle state for the RTL8821CU and RTL8188EU stations. */
+    rtw::StationRecovery familyRecovery_{};
+    bool familyIdentitySaved_=false;
+    rtw_wifi_family recoveryFamily_=RTW_WIFI_UNKNOWN;
+    const rtw_usb_wifi_profile *recoveryProfile_=nullptr;
+    const void *recoveryUSB_=nullptr,*recoveryRX_=nullptr,*recoveryTX_[4]{};
+    rtw_usb_endpoints recoveryEndpoints_{};
+    uint16_t recoveryMPS_[4]{};
+    rtw_chip_identity_descriptor recoveryDescriptor_{};
+    rtw88_board recovery88Board_{};
+    uint8_t recoveryLegacyROM_[512]{},recoveryLegacyRead_[512]{};
+    uint32_t recoveryLegacyChip_=0,recoveryLegacySysCfg_=0,recoveryLegacyBonding_=0;
+    bool isLegacyRecoveryFamily() const;
+    bool familyRecoveryAvailable() const;
+    bool familyRecoveryDrained() const;
+    bool matchesFamilyRecoveryIdentity() const;
+    bool validateFamilyRecoveryBoard() const;
+    int captureFamilyRecoveryIdentity();
+    int readLegacyRecoveryIdentity(bool);
+    int reidentifyFamilyRecovery();
+    int beginFamilyStart();
+    void failFamilyStart(int);
+    void finishFamilyStart();
+    bool familyStopDrained();
+    void recordFamilyCleanup(int);
+    int recoverFamilyForControl();
+    void finishFamilyStopAfterDrain();
+    void publishFamilyRecoveryDiagnostics();

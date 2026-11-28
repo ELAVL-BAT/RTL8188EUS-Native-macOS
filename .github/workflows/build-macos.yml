@@ -1,0 +1,123 @@
+name: Build macOS Kexts (RTL8188EUS + CSR8510)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-intel-macos:
+    name: Build Intel x86_64 Kexts & CSR8510 Tools
+    # Note: GitHub Actions retired macos-13; macos-15-intel is the standard
+    # Intel x86_64 runner. On self-hosted or older enterprise runners, macos-13
+    # can be substituted as a fallback if Xcode + x86_64 SDK are present.
+    runs-on: macos-15-intel
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect runner & Xcode toolchain
+        run: |
+          uname -a
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-path
+          xcrun --sdk macosx --show-sdk-platform-version
+
+      - name: Lint plists and shell scripts
+        run: |
+          plutil -lint kext/Info.plist
+          plutil -lint bluetooth-csr8510/*.plist
+          bash -n build-all.sh build.command bluetooth-csr8510/*.sh
+          if [ -f airlayer/build_airlayer.sh ]; then
+            bash -n airlayer/build_airlayer.sh
+          fi
+          if [ -f airlayer-ventura/build_ventura.sh ]; then
+            bash -n airlayer-ventura/build_ventura.sh
+          fi
+
+      - name: Build all kexts and rtwradio CLI
+        run: |
+          chmod +x build-all.sh build.command
+          chmod +x bluetooth-csr8510/*.sh
+          if [ -f airlayer/build_airlayer.sh ]; then chmod +x airlayer/build_airlayer.sh; fi
+          if [ -f airlayer-ventura/build_ventura.sh ]; then chmod +x airlayer-ventura/build_ventura.sh; fi
+          ./build-all.sh --all
+
+      - name: Verify x86_64 Mach-O binaries & signatures
+        run: |
+          ls -la Release/
+          for kext in Release/*.kext; do
+            echo "--- Verifying $kext ---"
+            plutil -lint "$kext/Contents/Info.plist"
+            bin="$kext/Contents/MacOS/$(basename "$kext" .kext)"
+            test -s "$bin"
+            lipo -archs "$bin" | tr ' ' '\n' | grep -qx x86_64
+            codesign --verify --strict --verbose=2 "$kext"
+          done
+          if [ -f Release/rtwradio ]; then
+            file Release/rtwradio
+            lipo -archs Release/rtwradio | tr ' ' '\n' | grep -qx x86_64
+          fi
+
+      - name: Package .zip archives (preserving kext permissions & signatures)
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent Release/TahoeRealtekWiFi.kext dist/TahoeRealtekWiFi.kext.zip
+          if [ -d Release/RTL8188AirLayerVentura.kext ]; then
+            ditto -c -k --sequesterRsrc --keepParent Release/RTL8188AirLayerVentura.kext dist/RTL8188AirLayerVentura.kext.zip
+          fi
+          if [ -d Release/RTL8188AirLayer.kext ]; then
+            ditto -c -k --sequesterRsrc --keepParent Release/RTL8188AirLayer.kext dist/RTL8188AirLayer.kext.zip
+          fi
+          if [ -f Release/rtwradio ]; then
+            ditto -c -k --sequesterRsrc --keepParent Release/rtwradio dist/rtwradio.zip
+          fi
+          ditto -c -k --sequesterRsrc --keepParent bluetooth-csr8510 dist/bluetooth-csr8510.zip
+          (cd Release && shasum -a 256 */Contents/MacOS/* rtwradio 2>/dev/null || true) > dist/SHA256SUMS.txt
+          ls -lh dist/
+
+      - name: Upload TahoeRealtekWiFi.kext.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: TahoeRealtekWiFi.kext.zip
+          path: dist/TahoeRealtekWiFi.kext.zip
+          if-no-files-found: error
+
+      - name: Upload RTL8188AirLayerVentura.kext.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: RTL8188AirLayerVentura.kext.zip
+          path: dist/RTL8188AirLayerVentura.kext.zip
+          if-no-files-found: error
+
+      - name: Upload RTL8188AirLayer.kext.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: RTL8188AirLayer.kext.zip
+          path: dist/RTL8188AirLayer.kext.zip
+          if-no-files-found: error
+
+      - name: Upload bluetooth-csr8510.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluetooth-csr8510.zip
+          path: dist/bluetooth-csr8510.zip
+          if-no-files-found: error
+
+      - name: Upload rtwradio.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: rtwradio.zip
+          path: dist/rtwradio.zip
+          if-no-files-found: error
+
+      - name: Upload SHA256SUMS.txt
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS.txt
+          path: dist/SHA256SUMS.txt
+          if-no-files-found: error

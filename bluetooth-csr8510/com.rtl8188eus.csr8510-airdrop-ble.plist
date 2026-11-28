@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.rtl8188eus.csr8510-airdrop-ble</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/var/root</string>
+	</dict>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>/usr/bin/defaults write com.apple.MobileBluetooth.debug LE -dict SupportsMultipleAdvertising -bool false &amp;&amp; if /usr/bin/pgrep -x bluetoothd &gt;/dev/null 2&gt;&amp;1; then /usr/bin/pkill -x bluetoothd || true; fi</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/var/log/csr8510-airdrop-ble.log</string>
+	<key>StandardErrorPath</key>
+	<string>/var/log/csr8510-airdrop-ble.log</string>
+</dict>
+</plist>
