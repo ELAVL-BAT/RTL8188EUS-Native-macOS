@@ -1596,7 +1596,8 @@ ieee80211_parse_rsn_body(struct ieee80211com *ic, const u_int8_t *frm,
     if (frm + 4 > efrm)
         return 0;
     rsn->rsn_groupmgmtcipher = ieee80211_parse_rsn_cipher(frm);
-    if (rsn->rsn_groupmgmtcipher != IEEE80211_CIPHER_BIP)
+    if (rsn->rsn_groupmgmtcipher != IEEE80211_CIPHER_BIP &&
+        ((rsn->rsn_caps & IEEE80211_RSNCAP_MFPR) || (ic->ic_caps & IEEE80211_C_MFP)))
         return IEEE80211_STATUS_BAD_GROUP_CIPHER;
     
     return IEEE80211_STATUS_SUCCESS;

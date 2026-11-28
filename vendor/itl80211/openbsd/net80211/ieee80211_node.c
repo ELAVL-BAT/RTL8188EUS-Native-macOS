@@ -1115,8 +1115,9 @@ ieee80211_match_bss(struct ieee80211com *ic, struct ieee80211_node *ni,
         if ((ni->ni_rsnciphers & ic->ic_rsnciphers) == 0)
             fail |= IEEE80211_NODE_ASSOCFAIL_WPA_PROTO;
         
-        /* we only support BIP as the IGTK cipher */
-        if ((ni->ni_rsncaps & IEEE80211_RSNCAP_MFPC) &&
+        /* we only support BIP as the IGTK cipher when MFP is enabled */
+        if ((ic->ic_caps & IEEE80211_C_MFP) &&
+            (ni->ni_rsncaps & IEEE80211_RSNCAP_MFPC) &&
             ni->ni_rsngroupmgmtcipher != IEEE80211_CIPHER_BIP)
             fail |= IEEE80211_NODE_ASSOCFAIL_WPA_PROTO;
         
@@ -1339,6 +1340,15 @@ ieee80211_node_choose_bss(struct ieee80211com *ic, int bgscan,
         int fail = ieee80211_match_bss(ic, ni, bgscan);
         if (fail != 0) {
             DPRINTF(("%s ieee80211_match_bss==FALSE, reason=%d\n", __FUNCTION__, fail));
+            if (!bgscan && ic->ic_des_esslen > 0 &&
+                ni->ni_esslen == ic->ic_des_esslen &&
+                memcmp(ni->ni_essid, ic->ic_des_essid, ic->ic_des_esslen) == 0) {
+                XYLog("RTW match_bss reject: fail=0x%x ch=%u rsn_p=0x%x akm=0x%x ciph=0x%x grp=%u caps=0x%x des_bssid=%d\n",
+                      fail, ni->ni_chan ? ieee80211_chan2ieee(ic, ni->ni_chan) : 0,
+                      ni->ni_rsnprotos, ni->ni_rsnakms, ni->ni_rsnciphers,
+                      (unsigned)ni->ni_rsngroupcipher, ni->ni_rsncaps,
+                      (ic->ic_flags & IEEE80211_F_DESBSSID) ? 1 : 0);
+            }
             continue;
         }
         

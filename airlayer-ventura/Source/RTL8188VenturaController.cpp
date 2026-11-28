@@ -339,9 +339,16 @@ auto getAssocRsnIe(const T *ad, uint8_t *dst, uint32_t maxLen, uint32_t *outLen,
 }
 
 template <typename T>
-void getAssocRsnIe(const T *, uint8_t *, uint32_t, uint32_t *outLen, long)
+void getAssocRsnIe(const T *ad, uint8_t *dst, uint32_t maxLen, uint32_t *outLen, long)
 {
-    *outLen = 0;
+    uint32_t n = 0;
+    if ((ad->ad_rsn_ie[0] == 48 || ad->ad_rsn_ie[0] == 221) && ad->ad_rsn_ie[1] > 0) {
+        n = 2u + (uint32_t)ad->ad_rsn_ie[1];
+        if (n > maxLen)
+            n = maxLen;
+        memcpy(dst, ad->ad_rsn_ie, n);
+    }
+    *outLen = n;
 }
 
 bool ieExtractCountry(const struct rtl_radio_bss *b, char cc[2])
@@ -1846,9 +1853,6 @@ SInt32 RTL8188VenturaController::getCARD_CAPABILITIES(struct apple80211_capabili
     setCap(APPLE80211_CAP_SHORT_GI_40MHZ);
     setCap(APPLE80211_CAP_TSN);
 
-    if (sizeof(cd->capabilities) > 10)
-        cd->capabilities[10] |= 0x10; /* PMF capability bit (matches RTLAirLayer) */
-
     /* Keep AWDL capability bit clear on Ventura: full software awdl0 requires
      * IO80211P2PInterface vtable matching not present in this classic kext. */
     return kIOReturnSuccess;
@@ -2079,16 +2083,34 @@ SInt32 RTL8188VenturaController::setASSOCIATE(struct apple80211_assoc_data *ad)
     IOLockUnlock(_lock);
 
     static const uint8_t kBcastMac[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    static const uint8_t kZeroMac[6]  = { 0, 0, 0, 0, 0, 0 };
     struct rtl_radio_join j;
     bzero(&j, sizeof(j));
     j.ssid_len = (uint8_t)ad->ad_ssid_len;
     memcpy(j.ssid, ad->ad_ssid, j.ssid_len);
-    if (memcmp(ad->ad_bssid.octet, kBcastMac, 6) != 0)
-        memcpy(j.bssid, ad->ad_bssid.octet, 6);
+
+    bool pinBssid = false;
+    IOLockLock(_lock);
+    if (memcmp(ad->ad_bssid.octet, kBcastMac, 6) != 0 &&
+        memcmp(ad->ad_bssid.octet, kZeroMac, 6) != 0) {
+        for (uint32_t i = 0; i < _scanCount && i < kScanMax; i++) {
+            const struct rtl_ventura_scan_result &sr = _scanResults[i];
+            if (sr.asr_ssid_len == j.ssid_len &&
+                memcmp(sr.asr_ssid, j.ssid, j.ssid_len) == 0 &&
+                memcmp(sr.asr_bssid, ad->ad_bssid.octet, 6) == 0 &&
+                (sr.asr_channel.flags & APPLE80211_C_FLAG_2GHZ)) {
+                memcpy(j.bssid, ad->ad_bssid.octet, 6);
+                pinBssid = true;
+                break;
+            }
+        }
+    }
 
     uint32_t keyLen = ad->ad_key.key_len;
-    if (keyLen > sizeof(ad->ad_key.key))
+    if (keyLen > sizeof(ad->ad_key.key)) {
+        IOLockUnlock(_lock);
         return kIOReturnBadArgument;
+    }
 
     if (keyLen == 32) {
         j.has_pmk = 1;
@@ -2097,11 +2119,11 @@ SInt32 RTL8188VenturaController::setASSOCIATE(struct apple80211_assoc_data *ad)
         rtlPbkdf2Sha1(ad->ad_key.key, keyLen, j.ssid, j.ssid_len, j.pmk);
         j.has_pmk = 1;
     } else if (keyLen != 0) {
+        IOLockUnlock(_lock);
         logMsg("associate: unsupported key_len=%u", keyLen);
         return kIOReturnUnsupported;
     }
 
-    IOLockLock(_lock);
     uint32_t rsnLen = 0;
     getAssocRsnIe(ad, _rsnIe, APPLE80211_MAX_RSN_IE_LEN, &rsnLen, 0);
     _rsnIeLen = rsnLen;
@@ -2109,8 +2131,11 @@ SInt32 RTL8188VenturaController::setASSOCIATE(struct apple80211_assoc_data *ad)
     _authUpper = ad->ad_auth_upper;
     IOLockUnlock(_lock);
 
-    logMsg("associate: auth_lo=0x%x auth_hi=0x%x key_len=%u rsn_len=%u",
-           ad->ad_auth_lower, ad->ad_auth_upper, keyLen, rsnLen);
+    logMsg("associate: auth_lo=0x%x auth_hi=0x%x key_len=%u rsn_len=%u bssid=%02x:%02x:%02x:%02x:%02x:%02x (pinned=%u)",
+           ad->ad_auth_lower, ad->ad_auth_upper, keyLen, rsnLen,
+           ad->ad_bssid.octet[0], ad->ad_bssid.octet[1], ad->ad_bssid.octet[2],
+           ad->ad_bssid.octet[3], ad->ad_bssid.octet[4], ad->ad_bssid.octet[5],
+           pinBssid ? 1u : 0u);
     IOReturn r = startJoin(&j);
     bzero(&j, sizeof(j));
     return r;
