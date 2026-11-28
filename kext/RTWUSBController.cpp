@@ -2786,7 +2786,16 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
     if (!attached_ || !present_ || sleeping_ || usbError_ != kIOReturnSuccess)
         return kIOReturnNotReady;
     userRadioDisabled_ = false;
-    quiesce(true);
+    const bool warmLegacy = !is88Family() && running_ && enabled_ && !core_.core_error;
+    if (warmLegacy) {
+        cancelWpaRecovery();
+        resetRateControl();
+        if (core_.sc_ic.ic_state > IEEE80211_S_SCAN)
+            ieee80211_new_state(&core_.sc_ic, IEEE80211_S_SCAN, -1);
+        eraseProfile();
+    } else {
+        quiesce(true);
+    }
     if (join->has_pmk) {
         ieee80211_wpaparams parameters{};
         parameters.i_enabled = 1;
@@ -2811,13 +2820,22 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
     core_.sc_ic.ic_des_esslen = join->ssid_len;
     memcpy(core_.sc_ic.ic_des_essid, join->ssid, join->ssid_len);
     joinRequested_ = true;
-    IOReturn result = enableStation();
-    if (result != kIOReturnSuccess) { quiesce(true); return result; }
+    IOReturn result = kIOReturnSuccess;
+    if (warmLegacy) {
+        ieee80211_begin_scan(&core_.sc_ic.ic_if);
+        if (rtwn_io_error(&core_)) {
+            quiesce(true);
+            return kIOReturnIOError;
+        }
+    } else {
+        result = enableStation();
+        if (result != kIOReturnSuccess) { quiesce(true); return result; }
+    }
     /* Join on the known channel. The restart above begins a full sweep
      * (36 channels, ~8-10 s) and airportd gives up after ~10 s (-3905:
      * 2026-11-26 20:55, first join after Wi-Fi power-on). With the network
-     * in scanCache_, drop every other channel from the sweep; if it is not
-     * found there, net80211 starts the next round on all channels. */
+     * in scanCache_ or ic_tree, drop every other channel from the sweep; if
+     * it is not found there, net80211 starts the next round on all channels. */
     auto &ic = core_.sc_ic;
     uint8_t want = 0;
     if (scanCache_ && ic.ic_state == IEEE80211_S_SCAN) {
@@ -2832,6 +2850,21 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
             best = scanCacheMs_[k]; want = b.channel;
         }
     }
+    if (!want && ic.ic_state == IEEE80211_S_SCAN) {
+        uint8_t bestRssi = 0;
+        for (struct ieee80211_node *node = RB_MIN(ieee80211_tree, &ic.ic_tree);
+             node; node = RB_NEXT(ieee80211_tree, &ic.ic_tree, node)) {
+            if (node->ni_esslen != join->ssid_len || memcmp(node->ni_essid, join->ssid, join->ssid_len)) continue;
+            if (memcmp(join->bssid, zero, 6) && memcmp(join->bssid, node->ni_bssid, 6)) continue;
+            if (!node->ni_chan || node->ni_chan == IEEE80211_CHAN_ANYC) continue;
+            const uint8_t ch = (uint8_t)ieee80211_chan2ieee(&ic, node->ni_chan);
+            if (!ch || !permitsRadioChannel(ch)) continue;
+            if (!want || node->ni_rssi > bestRssi) {
+                want = ch;
+                bestRssi = node->ni_rssi;
+            }
+        }
+    }
     if (want) {
         for (unsigned c = 0; c <= IEEE80211_CHAN_MAX; c++)
             if (c != want) clrbit(ic.ic_chan_scan, c);
@@ -2842,6 +2875,16 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
 
 IOReturn RTWUSBController::radioLeave() {
     userRadioDisabled_ = true;
+    if (!is88Family() && running_ && !sleeping_ && !core_.core_error) {
+        cancelWpaRecovery();
+        resetRateControl();
+        if (core_.sc_ic.ic_state > IEEE80211_S_SCAN)
+            ieee80211_new_state(&core_.sc_ic, IEEE80211_S_SCAN, -1);
+        eraseProfile();
+        browseScanComplete_ = true;
+        super::setLinkStatus(kIONetworkLinkValid);
+        return kIOReturnSuccess;
+    }
     if (sleeping_) eraseProfile();
     else quiesce(true);
     return kIOReturnSuccess;

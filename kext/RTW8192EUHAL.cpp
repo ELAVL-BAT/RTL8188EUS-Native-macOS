@@ -339,6 +339,13 @@ rtwlegacy_r92c_power_on(struct rtwn_softc *sc)
 	return rtwn_io_error(sc);
 }
 
+static bool g88eBootRegsSaved = false;
+static uint32_t g88ePadCtrl1 = 0;
+static uint32_t g88eGpioMuxCfg = 0;
+static uint8_t g88eFe10 = 0;
+static uint8_t g88eGpioPinCtrl0 = 0, g88eGpioPinCtrl1 = 0, g88eGpioPinCtrl2 = 0;
+static uint8_t g88eGpioIoSel0 = 0, g88eGpioIoSel1 = 0;
+
 static int
 rtwlegacy_r88e_power_on(struct rtwn_softc *sc)
 {
@@ -356,6 +363,19 @@ rtwlegacy_r88e_power_on(struct rtwn_softc *sc)
 		printf("%s: timeout waiting for chip power up\n",
 		    sc->sc_pdev->dv_xname);
 		return (ETIMEDOUT);
+	}
+
+	if (!g88eBootRegsSaved && !rtwn_io_error(sc)) {
+		g88ePadCtrl1 = urtwn_read_4(sc, 0x0064);
+		g88eGpioMuxCfg = urtwn_read_4(sc, R92C_GPIO_MUXCFG);
+		g88eFe10 = urtwn_read_1(sc, 0xfe10);
+		g88eGpioPinCtrl0 = urtwn_read_1(sc, R92C_GPIO_PIN_CTRL);
+		g88eGpioPinCtrl1 = urtwn_read_1(sc, R92C_GPIO_PIN_CTRL + 1);
+		g88eGpioPinCtrl2 = urtwn_read_1(sc, R92C_GPIO_PIN_CTRL + 2);
+		g88eGpioIoSel0 = urtwn_read_1(sc, R92C_GPIO_IO_SEL);
+		g88eGpioIoSel1 = urtwn_read_1(sc, R92C_GPIO_IO_SEL + 1);
+		if (!rtwn_io_error(sc))
+			g88eBootRegsSaved = true;
 	}
 
 	/* Reset BB. */
@@ -401,6 +421,17 @@ rtwlegacy_r88e_power_on(struct rtwn_softc *sc)
 	    R92C_CR_TXDMA_EN | R92C_CR_RXDMA_EN | R92C_CR_PROTOCOL_EN |
 	    R92C_CR_SCHEDULE_EN | R92C_CR_ENSEC | R92C_CR_CALTMR_EN;
 	urtwn_write_2(sc, R92C_CR, reg);
+
+	if (g88eBootRegsSaved) {
+		urtwn_write_1(sc, 0xfe10, g88eFe10 & ~0x10u);
+		urtwn_write_4(sc, R92C_GPIO_MUXCFG, g88eGpioMuxCfg);
+		urtwn_write_1(sc, R92C_GPIO_PIN_CTRL, g88eGpioPinCtrl0);
+		urtwn_write_1(sc, R92C_GPIO_PIN_CTRL + 1, g88eGpioPinCtrl1);
+		urtwn_write_1(sc, R92C_GPIO_PIN_CTRL + 2, g88eGpioPinCtrl2);
+		urtwn_write_1(sc, R92C_GPIO_IO_SEL, g88eGpioIoSel0);
+		urtwn_write_1(sc, R92C_GPIO_IO_SEL + 1, g88eGpioIoSel1);
+		urtwn_write_4(sc, 0x0064, g88ePadCtrl1);
+	}
 	return rtwn_io_error(sc);
 }
 

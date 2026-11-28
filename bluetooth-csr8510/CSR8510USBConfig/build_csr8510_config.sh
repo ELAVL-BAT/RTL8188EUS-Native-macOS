@@ -8,7 +8,7 @@ BUILD="Build"
 OBJ="$BUILD/obj"
 KEXT="$BUILD/CSR8510USBConfig.kext"
 BUNDLE_ID="io.github.rtl8188eus.CSR8510USBConfig"
-BUNDLE_VER="0.2.0"
+BUNDLE_VER="0.3.0"
 LILU_TAG="${LILU_TAG:-1.7.2}"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -42,7 +42,7 @@ elif [[ -f "../../airlayer-ventura/MacKernelSDK/Headers/IOKit/usb/IOUSBHostDevic
 fi
 
 KCOMMON="-mkernel -arch $ARCH -isysroot $SDK -DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE \
- -DLILU_CUSTOM_IOKIT_INIT=1 -DPRODUCT_NAME=CSR8510USBConfig -DMODULE_VERSION=0.2.0 \
+ -DLILU_CUSTOM_IOKIT_INIT=1 -DPRODUCT_NAME=CSR8510USBConfig -DMODULE_VERSION=0.3.0 \
  -I$LILU_INC $EXTRA_INC -I$KERN \
  -fno-stack-protector -fno-builtin -Wno-deprecated-declarations -Wno-inconsistent-missing-override"
 CFLAGS="-x c -std=gnu11 $KCOMMON"

@@ -7,9 +7,12 @@
  *    if unconfigured, then immediately closes its open session so bluetoothd (bm3_usb) can open
  *    the spawned IOUSBHostInterface nodes via USBDeviceOpenSeize.
  * 2. CSR8510LiluHost (IOResources match) + Lilu _cs_validate_page hook:
- *    Patches bluetoothd's FoundBluetoothInterfaces() Isoch alternate-setting loop bound from 6
- *    down to 3 (alt=0..2), allowing macOS bluetoothd to accept genuine & clone 0A12:0001
+ *    Patch 1: Patches bluetoothd's FoundBluetoothInterfaces() Isoch alternate-setting loop bound
+ *    from 6 down to 3 (alt=0..2), allowing macOS bluetoothd to accept genuine & clone 0A12:0001
  *    dongles on the native THIRD_PARTY_DONGLE (standard HCI) transport path.
+ *    Patch 2: Makes initCmdReadLocalExtendedFeaturesCB() treat HCI_Read_Local_Extended_Features
+ *    errors (0x01 Unknown HCI Command on BT 2.0 + EDR BlueCore4-ROM clones) as non-fatal (status=0)
+ *    so bluetoothd completes HCI initialization instead of restarting in a loop.
  */
 #include <Headers/plugin_start.hpp>
 #include <Headers/kern_api.hpp>
@@ -99,6 +102,7 @@ bool CSR8510LiluHost::start(IOService *provider)
 
 static mach_vm_address_t orig_cs_validate {};
 static volatile SInt32 gPatchedCount = 0;
+static volatile SInt32 gPatchedExtFeatCount = 0;
 
 static void patched_cs_validate_page(vnode_t vp, memory_object_t pager,
                                      memory_object_offset_t page_offset, const void *data,
@@ -151,6 +155,29 @@ static void patched_cs_validate_page(vnode_t vp, memory_object_t pager,
                       p, r);
                 break;
             }
+        }
+    }
+
+    /* Patch 2: initCmdReadLocalExtendedFeaturesCB error -> non-fatal (0) for BT 2.0 controllers.
+     * Pattern (27 bytes, unique in bluetoothd):
+     *   48 8D 35 ?? ?? ?? ??   leaq "initCmdReadLocalExtendedFeaturesCB"(%rip), %rsi
+     *   89 DF                  movl %ebx, %edi          --> 31 FF (xorl %edi, %edi)
+     *   E8 ?? ?? ?? ??         callq initCmdNext
+     *   48 8B 05 ?? ?? ?? ??   movq __stack_chk_guard@GOTPCREL(%rip), %rax
+     *   48 8B 00               movq (%rax), %rax
+     *   48 3B 45               cmpq -xx(%rbp), %rax
+     */
+    for (size_t p = 0; p + 27 <= pageBytes; p++) {
+        if (buf[p] == 0x48 && buf[p + 1] == 0x8D && buf[p + 2] == 0x35 &&
+            buf[p + 7] == 0x89 && buf[p + 8] == 0xDF && buf[p + 9] == 0xE8 &&
+            buf[p + 14] == 0x48 && buf[p + 15] == 0x8B && buf[p + 16] == 0x05 &&
+            buf[p + 21] == 0x48 && buf[p + 22] == 0x8B && buf[p + 23] == 0x00 &&
+            buf[p + 24] == 0x48 && buf[p + 25] == 0x3B && buf[p + 26] == 0x45) {
+            buf[p + 7] = 0x31;
+            buf[p + 8] = 0xFF;
+            OSIncrementAtomic(&gPatchedExtFeatCount);
+            IOLog("CSR8510USBConfig: patched bluetoothd initCmdReadLocalExtendedFeaturesCB (off=%zu)\n", p);
+            break;
         }
     }
 }
