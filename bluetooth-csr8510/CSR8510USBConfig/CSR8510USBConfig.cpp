@@ -31,8 +31,16 @@ bool CSR8510USBConfig::start(IOService *provider)
     if (!dev)
         return false;
 
+    /* Spoof internal controller product name so macOS 12+ bluetoothd takes the
+     * gUseInternalController path in GetProductAndVendorID(), bypassing
+     * FoundBluetoothInterfaces()'s alt 0..5 check (clone 0A12:0001 bcdDevice 0x0134
+     * only exposes Interface 1 alt settings 0..2). */
+    dev->setProperty("USB Product Name", "Bluetooth USB Host Controller");
+    if (!dev->getProperty("USB Vendor Name"))
+        dev->setProperty("USB Vendor Name", "Cambridge Silicon Radio");
+
     if (dev->getConfigurationDescriptor() != nullptr) {
-        IOLog("CSR8510USBConfig: 0x0A12:0x0001 already configured\n");
+        IOLog("CSR8510USBConfig: 0x0A12:0x0001 already configured (USB Product Name set)\n");
         registerService();
         return true;
     }
@@ -57,7 +65,7 @@ bool CSR8510USBConfig::start(IOService *provider)
         return false;
     }
 
-    IOLog("CSR8510USBConfig: configured CSR8510 (config=%u) and published interfaces\n", cfgVal);
+    IOLog("CSR8510USBConfig: configured CSR8510 (config=%u, USB Product Name set) and published interfaces\n", cfgVal);
     registerService();
     return true;
 }

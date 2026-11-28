@@ -104,6 +104,8 @@ private:
     uint32_t                 _lastReason;
     uint32_t                 _authLower;
     uint32_t                 _authUpper;
+    uint8_t                  _rsnIe[APPLE80211_MAX_RSN_IE_LEN];
+    uint32_t                 _rsnIeLen;
     char                     _countryCode[3];
 
     /* RX / TX accounting & mbuf queue */
@@ -148,7 +150,7 @@ private:
     IOReturn startJoin(const struct rtl_radio_join *j);
     void     retryJoin();
     void     reportJoin(bool ok, const struct rtl_radio_status *st);
-    void     leave(bool notify, bool voluntary = true, uint32_t reason = 3);
+    void     leave(bool notify, bool voluntary = true, uint32_t reason = 3, const char *why = "unknown");
     void     linkLost();
     void     setDataPath(bool on);
     void     postInterfaceMessage(uint32_t msg, void *data = nullptr, size_t len = 0);

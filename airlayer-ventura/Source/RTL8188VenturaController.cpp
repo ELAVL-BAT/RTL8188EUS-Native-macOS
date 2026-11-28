@@ -40,7 +40,39 @@ OSDefineMetaClassAndStructors(RTL8188VenturaController, IO80211Controller)
 
 #define ERR_NOT_ASSOCIATED ((SInt32)6) /* ENXIO, matches classic IO80211 drivers */
 
+#ifndef APPLE80211_IOC_ASSOCIATION_STATUS
+#define APPLE80211_IOC_ASSOCIATION_STATUS 50
+#endif
+#ifndef APPLE80211_STATUS_SUCCESS
+#define APPLE80211_STATUS_SUCCESS 0
+#endif
+#ifndef APPLE80211_STATUS_UNAVAILABLE
+#define APPLE80211_STATUS_UNAVAILABLE 0xffff
+#endif
+#ifndef APPLE80211_RESULT_UNAVAILABLE
+#if !defined(RTL_USING_MACKERNELSDK_80211) || !RTL_USING_MACKERNELSDK_80211
+#define APPLE80211_RESULT_UNAVAILABLE 0
+#endif
+#endif
+
 namespace {
+
+struct rtl_ventura_assoc_status_data {
+    uint32_t version;
+    uint32_t status;
+};
+
+struct rtl_ventura_rsn_ie_data {
+    uint32_t version;
+    uint16_t len;
+    uint8_t  ie[APPLE80211_MAX_RSN_IE_LEN];
+};
+
+struct rtl_ventura_deauth_data {
+    uint32_t          version;
+    uint32_t          deauth_reason;
+    struct ether_addr deauth_ea;
+};
 
 uint64_t uptimeMs()
 {
@@ -292,6 +324,24 @@ auto callSetLinkState(T *iface, IO80211LinkState st, int)
 template <typename T>
 void callSetLinkState(T *, IO80211LinkState, long)
 {
+}
+
+template <typename T>
+auto getAssocRsnIe(const T *ad, uint8_t *dst, uint32_t maxLen, uint32_t *outLen, int)
+    -> decltype((void)ad->ad_rsn_ie_len, (void)ad->ad_rsn_ie[0], void())
+{
+    uint32_t n = ad->ad_rsn_ie_len;
+    if (n > maxLen)
+        n = maxLen;
+    if (n > 0)
+        memcpy(dst, ad->ad_rsn_ie, n);
+    *outLen = n;
+}
+
+template <typename T>
+void getAssocRsnIe(const T *, uint8_t *, uint32_t, uint32_t *outLen, long)
+{
+    *outLen = 0;
 }
 
 bool ieExtractCountry(const struct rtl_radio_bss *b, char cc[2])
@@ -607,7 +657,7 @@ IOReturn RTL8188VenturaController::disable(IONetworkInterface *netif)
     _enabled = false;
     if (IOOutputQueue *q = getOutputQueue())
         q->stop();
-    leave(true, true, 3);
+    leave(true, true, 3, "disable");
     updateMediumLink(false, 0);
     (void)netif;
     return kIOReturnSuccess;
@@ -1149,13 +1199,15 @@ void RTL8188VenturaController::reportJoin(bool ok, const struct rtl_radio_status
     postInterfaceMessage(APPLE80211_M_LINK_CHANGED);
 }
 
-void RTL8188VenturaController::leave(bool notify, bool voluntary, uint32_t reason)
+void RTL8188VenturaController::leave(bool notify, bool voluntary, uint32_t reason, const char *why)
 {
     IOLockLock(_lock);
+    Phase prev = _phase;
     bool wasLinked = (_phase == kLinked);
     bool owned = (_phase != kIdle);
     _phase = kIdle;
     bzero(&_joinReq, sizeof(_joinReq));
+    _rsnIeLen = 0;
     if (wasLinked) {
         _lastLinkDown = true;
         _lastVoluntaryLeave = voluntary;
@@ -1165,6 +1217,7 @@ void RTL8188VenturaController::leave(bool notify, bool voluntary, uint32_t reaso
 
     if (!owned)
         return;
+    logMsg("leave(%s): phase=%u reason=%u", why ? why : "?", (uint32_t)prev, reason);
     setDataPath(false);
     radio(RTL_RADIO_FN_LEAVE);
     updateMediumLink(false, 0);
@@ -1419,7 +1472,40 @@ SInt32 RTL8188VenturaController::handleGet(int req, IO80211Interface *, void *da
             ar->result = APPLE80211_RESULT_SUCCESS;
             return kIOReturnSuccess;
         }
-        return 5;
+        if (_phase == kJoining) {
+            ar->result = APPLE80211_RESULT_UNAVAILABLE;
+            return kIOReturnSuccess;
+        }
+        ar->result = APPLE80211_RESULT_UNAVAILABLE;
+        return kIOReturnError;
+    }
+    case APPLE80211_IOC_ASSOCIATION_STATUS: {
+        auto *as = (struct rtl_ventura_assoc_status_data *)data;
+        bzero(as, sizeof(*as));
+        as->version = APPLE80211_VERSION;
+        as->status = (_phase == kLinked) ? APPLE80211_STATUS_SUCCESS : APPLE80211_STATUS_UNAVAILABLE;
+        return kIOReturnSuccess;
+    }
+    case APPLE80211_IOC_RSN_IE: {
+        auto *ri = (struct rtl_ventura_rsn_ie_data *)data;
+        bzero(ri, sizeof(*ri));
+        ri->version = APPLE80211_VERSION;
+        IOLockLock(_lock);
+        uint32_t len = _rsnIeLen;
+        if (len > APPLE80211_MAX_RSN_IE_LEN)
+            len = APPLE80211_MAX_RSN_IE_LEN;
+        ri->len = (uint16_t)len;
+        if (len > 0)
+            memcpy(ri->ie, _rsnIe, len);
+        IOLockUnlock(_lock);
+        return kIOReturnSuccess;
+    }
+    case APPLE80211_IOC_DEAUTH: {
+        auto *da = (struct rtl_ventura_deauth_data *)data;
+        bzero(da, sizeof(*da));
+        da->version = APPLE80211_VERSION;
+        da->deauth_reason = _lastReason;
+        return kIOReturnSuccess;
     }
     case APPLE80211_IOC_RSSI:
         return getRSSI((struct apple80211_rssi_data *)data);
@@ -1487,6 +1573,20 @@ SInt32 RTL8188VenturaController::handleSet(int req, IO80211Interface *, void *da
         return kIOReturnSuccess;
     case APPLE80211_IOC_CIPHER_KEY:
         return setCIPHER_KEY((struct apple80211_key *)data);
+    case APPLE80211_IOC_RSN_IE: {
+        if (data) {
+            auto *ri = (const struct rtl_ventura_rsn_ie_data *)data;
+            uint32_t len = ri->len;
+            if (len > APPLE80211_MAX_RSN_IE_LEN)
+                len = APPLE80211_MAX_RSN_IE_LEN;
+            IOLockLock(_lock);
+            _rsnIeLen = len;
+            if (len > 0)
+                memcpy(_rsnIe, ri->ie, len);
+            IOLockUnlock(_lock);
+        }
+        return kIOReturnSuccess;
+    }
     case APPLE80211_IOC_POWERSAVE:
     case APPLE80211_IOC_PROTMODE:
     case APPLE80211_IOC_INT_MIT:
@@ -1494,7 +1594,6 @@ SInt32 RTL8188VenturaController::handleSet(int req, IO80211Interface *, void *da
     case APPLE80211_IOC_ANTENNA_DIVERSITY:
     case APPLE80211_IOC_WOW_PARAMETERS:
     case APPLE80211_IOC_WOW_ENABLED:
-    case APPLE80211_IOC_RSN_IE:
     case APPLE80211_IOC_DEAUTH:
         return kIOReturnSuccess;
     default:
@@ -1520,9 +1619,10 @@ SInt32 RTL8188VenturaController::setPOWER(struct apple80211_power_data *pd)
         return kIOReturnBadArgument;
     uint32_t next = pd->power_state[0] ? 1 : 0;
     if (next != _power) {
+        logMsg("setPOWER: %u -> %u", _power, next);
         _power = next;
         if (!_power)
-            leave(true, true, 3);
+            leave(true, true, 3, "setPOWER(0)");
         postInterfaceMessage(APPLE80211_M_POWER_CHANGED);
     }
     return kIOReturnSuccess;
@@ -1545,7 +1645,7 @@ SInt32 RTL8188VenturaController::setSSID(struct apple80211_ssid_data *sd)
     if (!sd || sd->ssid_len > APPLE80211_MAX_SSID_LEN)
         return kIOReturnBadArgument;
     if (sd->ssid_len == 0) {
-        leave(true, true, 3);
+        logMsg("setSSID: len=0 (no-op, phase=%u)", (uint32_t)_phase);
         return kIOReturnSuccess;
     }
     /* Open-network quick join when setSSID is issued directly. */
@@ -1745,6 +1845,9 @@ SInt32 RTL8188VenturaController::getCARD_CAPABILITIES(struct apple80211_capabili
     setCap(APPLE80211_CAP_SHORT_GI_20MHZ);
     setCap(APPLE80211_CAP_SHORT_GI_40MHZ);
     setCap(APPLE80211_CAP_TSN);
+
+    if (sizeof(cd->capabilities) > 10)
+        cd->capabilities[10] |= 0x10; /* PMF capability bit (matches RTLAirLayer) */
 
     /* Keep AWDL capability bit clear on Ventura: full software awdl0 requires
      * IO80211P2PInterface vtable matching not present in this classic kext. */
@@ -1964,6 +2067,17 @@ SInt32 RTL8188VenturaController::setASSOCIATE(struct apple80211_assoc_data *ad)
         return kIOReturnUnsupported;
     }
 
+    IOLockLock(_lock);
+    if (_phase == kJoining &&
+        _joinReq.ssid_len == ad->ad_ssid_len &&
+        memcmp(_joinReq.ssid, ad->ad_ssid, ad->ad_ssid_len) == 0) {
+        uint32_t ticks = _joinTicks;
+        IOLockUnlock(_lock);
+        logMsg("associate: already joining same SSID (ticks=%u), keeping in-flight", ticks);
+        return kIOReturnSuccess;
+    }
+    IOLockUnlock(_lock);
+
     static const uint8_t kBcastMac[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
     struct rtl_radio_join j;
     bzero(&j, sizeof(j));
@@ -1987,8 +2101,16 @@ SInt32 RTL8188VenturaController::setASSOCIATE(struct apple80211_assoc_data *ad)
         return kIOReturnUnsupported;
     }
 
+    IOLockLock(_lock);
+    uint32_t rsnLen = 0;
+    getAssocRsnIe(ad, _rsnIe, APPLE80211_MAX_RSN_IE_LEN, &rsnLen, 0);
+    _rsnIeLen = rsnLen;
     _authLower = ad->ad_auth_lower;
     _authUpper = ad->ad_auth_upper;
+    IOLockUnlock(_lock);
+
+    logMsg("associate: auth_lo=0x%x auth_hi=0x%x key_len=%u rsn_len=%u",
+           ad->ad_auth_lower, ad->ad_auth_upper, keyLen, rsnLen);
     IOReturn r = startJoin(&j);
     bzero(&j, sizeof(j));
     return r;
@@ -1997,7 +2119,15 @@ SInt32 RTL8188VenturaController::setASSOCIATE(struct apple80211_assoc_data *ad)
 SInt32 RTL8188VenturaController::setDISASSOCIATE(void *data)
 {
     (void)data;
-    leave(true, true, 3);
+    IOLockLock(_lock);
+    if (_phase == kJoining) {
+        uint32_t ticks = _joinTicks;
+        IOLockUnlock(_lock);
+        logMsg("disassociate: ignored while joining (ticks=%u)", ticks);
+        return kIOReturnSuccess;
+    }
+    IOLockUnlock(_lock);
+    leave(true, true, 3, "setDISASSOCIATE");
     return kIOReturnSuccess;
 }
 
