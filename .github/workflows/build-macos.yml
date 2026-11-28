@@ -42,10 +42,37 @@ jobs:
       - name: Build all kexts and rtwradio CLI
         run: |
           chmod +x build-all.sh build.command
-          chmod +x bluetooth-csr8510/*.sh
+          chmod +x bluetooth-csr8510/*.sh scripts/*.sh scripts/*.py
           if [ -f airlayer/build_airlayer.sh ]; then chmod +x airlayer/build_airlayer.sh; fi
           if [ -f airlayer-ventura/build_ventura.sh ]; then chmod +x airlayer-ventura/build_ventura.sh; fi
-          ./build-all.sh --all
+          mkdir -p Release
+          set -o pipefail
+          ./build-all.sh --all 2>&1 | tee Release/build-all.log
+
+      - name: Publish build errors to summary
+        if: failure()
+        run: |
+          {
+            echo "### Build Failure Diagnostics"
+            for log in Release/build-kext.log Release/build-all.log; do
+              if [ -f "$log" ]; then
+                echo "#### $log (errors / tail)"
+                echo '```text'
+                grep -E "(error:|fatal error:|Undefined symbols|ld:|xcodebuild:|\\[ERROR\\])" "$log" | tail -n 60 || true
+                echo "--- last 80 lines ---"
+                tail -n 80 "$log"
+                echo '```'
+              fi
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: Release/*.log
+          if-no-files-found: ignore
 
       - name: Verify x86_64 Mach-O binaries & signatures
         run: |

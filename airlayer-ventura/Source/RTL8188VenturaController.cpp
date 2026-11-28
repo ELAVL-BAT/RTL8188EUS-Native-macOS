@@ -284,9 +284,9 @@ void setLinkDownField(T *, bool, long)
 
 template <typename T>
 auto callSetLinkState(T *iface, IO80211LinkState st, int)
-    -> decltype((void)iface->setLinkState(st, 0), void())
+    -> decltype((void)iface->setLinkState(st, 0u), void())
 {
-    iface->setLinkState(st, 0);
+    iface->setLinkState(st, 0u);
 }
 
 template <typename T>
@@ -1028,7 +1028,7 @@ void RTL8188VenturaController::finishScan()
         sr->asr_rssi = b->rssi_dbm;
         sr->asr_beacon_int = b->intval;
         sr->asr_cap = b->capinfo;
-        memcpy(sr->asr_bssid.octet, b->bssid, 6);
+        memcpy(sr->asr_bssid, b->bssid, 6);
         sr->asr_ssid_len = (b->ssid_len <= 32) ? b->ssid_len : 32;
         memcpy(sr->asr_ssid, b->ssid, sr->asr_ssid_len);
         sr->asr_age = 0;
@@ -1143,7 +1143,7 @@ void RTL8188VenturaController::reportJoin(bool ok, const struct rtl_radio_status
         updateMediumLink(true, mbps);
         postInterfaceMessage(APPLE80211_M_SSID_CHANGED);
         postInterfaceMessage(APPLE80211_M_BSSID_CHANGED);
-        postInterfaceMessage(APPLE80211_M_STA_AUTHORIZED);
+        postInterfaceMessage(APPLE80211_M_RSN_HANDSHAKE_DONE);
     } else {
         radio(RTL_RADIO_FN_LEAVE);
         updateMediumLink(false, 0);
@@ -1173,7 +1173,7 @@ void RTL8188VenturaController::leave(bool notify, bool voluntary, uint32_t reaso
     radio(RTL_RADIO_FN_LEAVE);
     updateMediumLink(false, 0);
     if (notify && wasLinked) {
-        postInterfaceMessage(APPLE80211_M_DISASSOC_RECEIVED);
+        postInterfaceMessage(APPLE80211_M_DEAUTH_RECEIVED);
         postInterfaceMessage(APPLE80211_M_LINK_CHANGED);
     }
 }
@@ -1346,8 +1346,28 @@ void RTL8188VenturaController::publishAwdlDiag()
 }
 
 /* =========================================================================
- * Classic IO80211Controller::apple80211Request Dispatcher
+ * Classic IO80211Controller::apple80211Request Dispatcher & Pure Virtuals
  * ========================================================================= */
+SInt32 RTL8188VenturaController::stopDMA()
+{
+    return 0;
+}
+
+UInt32 RTL8188VenturaController::hardwareOutputQueueDepth(IO80211Interface *)
+{
+    return kTxQueueCap;
+}
+
+SInt32 RTL8188VenturaController::performCountryCodeOperation(IO80211Interface *, IO80211CountryCodeOp)
+{
+    return 0;
+}
+
+SInt32 RTL8188VenturaController::enableFeature(IO80211FeatureCode, void *)
+{
+    return 0;
+}
+
 SInt32 RTL8188VenturaController::apple80211Request(UInt32 request_type, int request_number,
                                                    IO80211Interface *interface, void *data)
 {
@@ -1446,7 +1466,7 @@ SInt32 RTL8188VenturaController::handleSet(int req, IO80211Interface *, void *da
     case APPLE80211_IOC_ASSOCIATE:
         return setASSOCIATE((struct apple80211_assoc_data *)data);
     case APPLE80211_IOC_DISASSOCIATE:
-        return setDISASSOCIATE((struct apple80211_disassoc_data *)data);
+        return setDISASSOCIATE(data);
     case APPLE80211_IOC_CIPHER_KEY:
         return setCIPHER_KEY((struct apple80211_key *)data);
     case APPLE80211_IOC_POWERSAVE:
@@ -1695,7 +1715,7 @@ SInt32 RTL8188VenturaController::getCARD_CAPABILITIES(struct apple80211_capabili
     setCap(APPLE80211_CAP_AES);
     setCap(APPLE80211_CAP_AES_CCM);
     setCap(APPLE80211_CAP_PMGT);
-    setCap(APPLE80211_CAP_TXSTATUS);
+    setCap(APPLE80211_CAP_TXPMGT);
     setCap(APPLE80211_CAP_SHSLOT);
     setCap(APPLE80211_CAP_SHPREAMBLE);
     setCap(APPLE80211_CAP_TKIPMIC);
@@ -1707,7 +1727,6 @@ SInt32 RTL8188VenturaController::getCARD_CAPABILITIES(struct apple80211_capabili
     setCap(APPLE80211_CAP_SHORT_GI_20MHZ);
     setCap(APPLE80211_CAP_SHORT_GI_40MHZ);
     setCap(APPLE80211_CAP_TSN);
-    setCap(APPLE80211_CAP_MULTI_SSID);
 
     /* Keep AWDL capability bit clear on Ventura: full software awdl0 requires
      * IO80211P2PInterface vtable matching not present in this classic kext. */
@@ -1958,10 +1977,10 @@ SInt32 RTL8188VenturaController::setASSOCIATE(struct apple80211_assoc_data *ad)
     return r;
 }
 
-SInt32 RTL8188VenturaController::setDISASSOCIATE(struct apple80211_disassoc_data *dd)
+SInt32 RTL8188VenturaController::setDISASSOCIATE(void *data)
 {
-    uint32_t reason = dd ? dd->reason : 3;
-    leave(true, true, reason);
+    (void)data;
+    leave(true, true, 3);
     return kIOReturnSuccess;
 }
 
@@ -1977,10 +1996,12 @@ SInt32 RTL8188VenturaController::getLINK_CHANGED_EVENT_DATA(struct apple80211_li
     bzero(ed, sizeof(*ed));
     struct rtl_radio_status st;
     if (linkStatus(&st) == kIOReturnSuccess) {
+        int32_t nf = (st.noise_dbm < -50 && st.noise_dbm > -110) ? st.noise_dbm : -95;
+        int32_t snr = (st.rssi_dbm > nf) ? (st.rssi_dbm - nf) : 0;
         setLinkDownField(ed, false, 0);
-        ed->rssi = st.rssi_dbm;
-        ed->nf = (st.noise_dbm < -50 && st.noise_dbm > -110) ? st.noise_dbm : -95;
-        ed->snr = (ed->rssi > ed->nf) ? (ed->rssi - ed->nf) : 0;
+        ed->rssi = (uint32_t)st.rssi_dbm;
+        ed->nf = (uint16_t)nf;
+        ed->snr = (uint16_t)snr;
         ed->cca = 0;
         ed->voluntary = false;
         ed->reason = 0;

@@ -29,7 +29,7 @@ SDK="$(xcrun --sdk macosx --show-sdk-path)"
 SDK_VER="$(xcrun --sdk macosx --show-sdk-platform-version)"
 KERN="$SDK/System/Library/Frameworks/Kernel.framework/Headers"
 
-KCOMMON="-mkernel -isysroot $SDK -DKERNEL -I$KERN \
+KCOMMON="-mkernel -arch $ARCH -isysroot $SDK -DKERNEL -I$KERN \
  -ISource/IO80211 -I../include/rtw \
  -fno-stack-protector -fno-builtin \
  -Wno-deprecated-declarations -Wno-inconsistent-missing-override"
@@ -68,14 +68,20 @@ if [ -f "$CLANG_RT/libclang_rt.cc_kext.a" ]; then
 else
     KEXT_LIB="-lcc_kext"
 fi
+if [ -f "../MacKernelSDK/Library/$ARCH/libkmod.a" ]; then
+    KMOD_LIB="../MacKernelSDK/Library/$ARCH/libkmod.a"
+else
+    KMOD_LIB="-L$SDK/usr/lib -lkmod"
+fi
 ld -kext -arch "$ARCH" \
    -platform_version macos "$SDK_VER" "$SDK_VER" \
    -o "$KEXT/Contents/MacOS/RTL8188AirLayer" \
    "$OBJ/info.o" "$OBJ/RTLAirLayer.o" "$OBJ/AWDLInterface.o" \
-   -L"$SDK/usr/lib" -lkmod $KEXT_LIB
+   $KMOD_LIB $KEXT_LIB
 
 # Default: Info-Tahoe.plist, the personality for TahoeRealtekWiFi
 # (IOProviderClass RTWUSBController); INFO_PLIST overrides it.
 cp "${INFO_PLIST:-Source/AirLayer/Info-Tahoe.plist}" "$KEXT/Contents/Info.plist"
-codesign --force --sign - "$KEXT" >/dev/null 2>&1 || echo "   (codesign skipped)"
+/usr/bin/codesign --force --sign - --timestamp=none "$KEXT"
+/usr/bin/codesign --verify --strict --verbose=2 "$KEXT"
 echo "Built: $KEXT"

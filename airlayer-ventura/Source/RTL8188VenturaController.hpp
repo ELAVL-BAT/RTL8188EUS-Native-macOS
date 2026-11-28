@@ -38,6 +38,10 @@ public:
 
     SInt32 apple80211Request(UInt32 request_type, int request_number,
                              IO80211Interface *interface, void *data) override;
+    SInt32 stopDMA() override;
+    UInt32 hardwareOutputQueueDepth(IO80211Interface *interface) override;
+    SInt32 performCountryCodeOperation(IO80211Interface *interface, IO80211CountryCodeOp op) override;
+    SInt32 enableFeature(IO80211FeatureCode code, void *data) override;
 
 private:
     enum Phase {
@@ -199,7 +203,7 @@ private:
     SInt32 setSCAN_REQ_MULTIPLE(void *data);
     SInt32 getSCAN_RESULT(struct apple80211_scan_result **sr);
     SInt32 setASSOCIATE(struct apple80211_assoc_data *ad);
-    SInt32 setDISASSOCIATE(struct apple80211_disassoc_data *dd);
+    SInt32 setDISASSOCIATE(void *data);
     SInt32 setCIPHER_KEY(struct apple80211_key *key);
     SInt32 getLINK_CHANGED_EVENT_DATA(struct apple80211_link_changed_event_data *ed);
 

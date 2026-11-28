@@ -1233,7 +1233,7 @@ void RTWUSBController::receive(const uint8_t*bytes,size_t length) {
                     rxChannel=radioOffchState_&&radioOffchChannel_?radioOffchChannel_:r88Channel_;
                 }else if(family_==RTW_WIFI_RTL8188EU){
                     if(p.phy_status_present&&p.phy_info_length>=sizeof(r88e_rx_phystat))
-                        rssi=rtwn_r88e_get_rssi(&core_,p.rate_index,const_cast<uint8_t*>(p.phy_info));
+                        rssi=rtwn_get_rssi(&core_,p.rate_index,const_cast<uint8_t*>(p.phy_info));
                     rxChannel=radio88EActiveChannel();
                 }
                 /* The channel the frame was heard on: during an AWDL slot the PHY
@@ -1306,7 +1306,7 @@ void RTWUSBController::receive(const uint8_t*bytes,size_t length) {
         if(is88Family()){
             measuredRSSI=sample88RSSI(p);
         }else if(p.phy_status_present&&p.phy_info_length>=sizeof(r88e_rx_phystat)){
-            measuredRSSI=rtwn_r88e_get_rssi(&core_,p.rate_index,const_cast<uint8_t*>(p.phy_info));
+            measuredRSSI=rtwn_get_rssi(&core_,p.rate_index,const_cast<uint8_t*>(p.phy_info));
         }
         if(rtw_signal_valid_dbm(measuredRSSI)){
             info.rxi_rssi=rtw_signal_node_value(measuredRSSI);
@@ -2239,7 +2239,6 @@ void RTWUSBController::stop(IOService*provider) {
 void RTWUSBController::free() {releasePlatform();if(lifecycleLock_){IOLockFree(lifecycleLock_);lifecycleLock_=nullptr;}super::free();}
 #include "RTW88Backend.inc"
 #include "RTWFamilyRecovery.inc"
-#include "RTW8192EUHAL.inc"
 #include "RTL8188EUSRadioABI.inc"
 
 // Called while the shared WorkLoop is gated. Never free a WorkLoop, an

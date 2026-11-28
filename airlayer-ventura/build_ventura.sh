@@ -97,7 +97,7 @@ if [[ "$STANDALONE" -eq 1 ]]; then
     EXTRA_DEFINES="-DRTL_VENTURA_STANDALONE_HEADERS=1"
 fi
 
-KCOMMON="-mkernel -arch $ARCH -isysroot $SDK -DKERNEL $EXTRA_INC -I$KERN \
+KCOMMON="-mkernel -arch $ARCH -isysroot $SDK -DKERNEL -D__IO80211_TARGET=130000 $EXTRA_INC -I$KERN \
  -ISource -I../include/rtw $EXTRA_DEFINES \
  -fno-stack-protector -fno-builtin \
  -Wno-deprecated-declarations -Wno-inconsistent-missing-override"

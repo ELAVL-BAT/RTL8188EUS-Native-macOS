@@ -74,6 +74,8 @@ IOReturn RTWUserClient::externalMethod(uint32_t selector,
     union Request {
         RTWControlRequest request;
         RTWControlJoin join;
+        RTWControlRadioFrame radioFrame;
+        RTWControlRadioChannel radioChannel;
     } request{};
     const size_t inputLength = rtw_control_input_size(selector);
     memcpy(&request, arguments->structureInput, inputLength);

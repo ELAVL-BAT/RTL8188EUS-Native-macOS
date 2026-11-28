@@ -56,6 +56,16 @@
     __has_include(<IOKit/80211/apple80211_ioctl.h>)
 
 #define RTL_USING_MACKERNELSDK_80211 1
+#include <Availability.h>
+#ifndef __IO80211_TARGET
+#ifdef __MAC_13_0
+#define __IO80211_TARGET __MAC_13_0
+#elif defined(__MAC_12_0)
+#define __IO80211_TARGET __MAC_12_0
+#else
+#define __IO80211_TARGET __MAC_11_0
+#endif
+#endif
 #include <IOKit/80211/apple80211_var.h>
 #include <IOKit/80211/apple80211_ioctl.h>
 #include <IOKit/80211/IO80211Interface.h>
@@ -196,7 +206,7 @@ enum apple80211_capabilities {
     APPLE80211_CAP_IBSS           = 5,
     APPLE80211_CAP_PMGT           = 6,
     APPLE80211_CAP_HOSTAP         = 7,
-    APPLE80211_CAP_TXSTATUS       = 8,
+    APPLE80211_CAP_TXPMGT         = 8,
     APPLE80211_CAP_SHSLOT         = 9,
     APPLE80211_CAP_SHPREAMBLE     = 10,
     APPLE80211_CAP_MONITOR        = 11,
@@ -206,11 +216,10 @@ enum apple80211_capabilities {
     APPLE80211_CAP_WPA            = 15,
     APPLE80211_CAP_BURST          = 16,
     APPLE80211_CAP_WME            = 17,
-    APPLE80211_CAP_SHORT_GI_20MHZ = 18,
-    APPLE80211_CAP_SHORT_GI_40MHZ = 19,
+    APPLE80211_CAP_SHORT_GI_40MHZ = 18,
+    APPLE80211_CAP_SHORT_GI_20MHZ = 19,
     APPLE80211_CAP_WOW            = 20,
-    APPLE80211_CAP_TSN            = 21,
-    APPLE80211_CAP_MULTI_SSID     = 22
+    APPLE80211_CAP_TSN            = 21
 };
 
 /* IOCTL directions and request wrapper */
@@ -258,24 +267,24 @@ enum {
     APPLE80211_IOC_HOST_AP_MODE            = 25,
     APPLE80211_IOC_AP_MODE                 = 26,
     APPLE80211_IOC_SUPPORTED_CHANNELS      = 27,
-    APPLE80211_IOC_DEAUTH                  = 28,
-    APPLE80211_IOC_TX_ANTENNA              = 29,
-    APPLE80211_IOC_ANTENNA_DIVERSITY       = 30,
-    APPLE80211_IOC_ROM                     = 31,
-    APPLE80211_IOC_STATION_LIST            = 32,
+    APPLE80211_IOC_DEAUTH                  = 29,
+    APPLE80211_IOC_RATE_SET                = 32,
+    APPLE80211_IOC_TX_ANTENNA              = 37,
+    APPLE80211_IOC_ANTENNA_DIVERSITY       = 39,
+    APPLE80211_IOC_ROM                     = 40,
+    APPLE80211_IOC_STATION_LIST            = 42,
     APPLE80211_IOC_DRIVER_VERSION          = 43,
     APPLE80211_IOC_HARDWARE_VERSION        = 44,
     APPLE80211_IOC_RSN_IE                  = 46,
     APPLE80211_IOC_COUNTRY_CODE            = 51,
     APPLE80211_IOC_MCS                     = 57,
-    APPLE80211_IOC_RATE_SET                = 64,
     APPLE80211_IOC_WOW_PARAMETERS          = 69,
     APPLE80211_IOC_WOW_ENABLED             = 70,
-    APPLE80211_IOC_HT_CAPABILITY           = 71,
     APPLE80211_IOC_SCAN_REQ_MULTIPLE       = 86,
-    APPLE80211_IOC_LINK_CHANGED_EVENT_DATA = 90,
     APPLE80211_IOC_VIRTUAL_IF_CREATE       = 94,
     APPLE80211_IOC_VIRTUAL_IF_DELETE       = 95,
+    APPLE80211_IOC_HT_CAPABILITY           = 154,
+    APPLE80211_IOC_LINK_CHANGED_EVENT_DATA = 156,
     APPLE80211_IOC_HW_SUPPORTED_CHANNELS   = 254
 };
 
@@ -288,12 +297,11 @@ enum {
     APPLE80211_M_MIC_ERROR_UCAST      = 5,
     APPLE80211_M_MIC_ERROR_MCAST      = 6,
     APPLE80211_M_INT_MIT_CHANGED      = 7,
+    APPLE80211_M_ASSOC_DONE           = 9,
     APPLE80211_M_SCAN_DONE            = 10,
-    APPLE80211_M_COUNTRY_CODE_CHANGED = 16,
-    APPLE80211_M_STA_AUTHORIZED       = 18,
-    APPLE80211_M_ASSOC_DONE           = 20,
-    APPLE80211_M_DEAUTH_RECEIVED      = 22,
-    APPLE80211_M_DISASSOC_RECEIVED    = 23
+    APPLE80211_M_COUNTRY_CODE_CHANGED = 11,
+    APPLE80211_M_RSN_HANDSHAKE_DONE   = 20,
+    APPLE80211_M_DEAUTH_RECEIVED      = 32
 };
 
 /* ---- Apple 802.11 data structures ---- */
@@ -464,7 +472,7 @@ struct apple80211_scan_result {
     int16_t                   asr_rssi;
     uint16_t                  asr_beacon_int;
     uint16_t                  asr_cap;
-    struct ether_addr         asr_bssid;
+    uint8_t                   asr_bssid[6];
     uint8_t                   asr_nrates;
     uint32_t                  asr_rates[APPLE80211_MAX_RATES];
     uint8_t                   asr_ssid_len;
@@ -501,19 +509,22 @@ struct apple80211_assoc_data {
     uint8_t               ad_flags;
 };
 
-struct apple80211_disassoc_data {
-    uint32_t version;
+struct apple80211_link_changed_event_data {
+    bool     isLinkDown;
+    uint32_t rssi;
+    uint16_t snr;
+    uint16_t nf;
+    char     cca;
+    bool     voluntary;
     uint32_t reason;
 };
 
-struct apple80211_link_changed_event_data {
-    bool     isLinkDown;
-    int32_t  rssi;
-    int32_t  snr;
-    int32_t  nf;
-    int32_t  cca;
-    bool     voluntary;
-    uint32_t reason;
+enum IO80211CountryCodeOp {
+    kIO80211CountryCodeReset
+};
+
+enum IO80211FeatureCode {
+    kIO80211Feature80211n = 1
 };
 
 /* ---- Classic IO80211Family C++ classes (Darwin 22 / Ventura) ---- */
@@ -563,6 +574,10 @@ public:
                                      IO80211Interface *interface, void *data) = 0;
     virtual SInt32 apple80211VirtualRequest(UInt32 request_type, int request_number,
                                             IO80211VirtualInterface *interface, void *data);
+    virtual SInt32 stopDMA() = 0;
+    virtual UInt32 hardwareOutputQueueDepth(IO80211Interface *interface) = 0;
+    virtual SInt32 performCountryCodeOperation(IO80211Interface *interface, IO80211CountryCodeOp op) = 0;
+    virtual SInt32 enableFeature(IO80211FeatureCode code, void *data) = 0;
 };
 
 #endif /* MacKernelSDK vs standalone */
