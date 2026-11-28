@@ -44,7 +44,6 @@
 #include <IOKit/network/IOEthernetController.h>
 #include <IOKit/network/IOEthernetInterface.h>
 #include <IOKit/network/IOGatedOutputQueue.h>
-#include <IOKit/network/IOMbufMemoryDescriptor.h>
 #include <IOKit/network/IONetworkMedium.h>
 #include <sys/ioctl.h>
 #include <net/ethernet.h>

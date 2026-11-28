@@ -29,7 +29,12 @@ SDK="$(xcrun --sdk macosx --show-sdk-path)"
 SDK_VER="$(xcrun --sdk macosx --show-sdk-platform-version)"
 KERN="$SDK/System/Library/Frameworks/Kernel.framework/Headers"
 
-KCOMMON="-mkernel -arch $ARCH -isysroot $SDK -DKERNEL -I$KERN \
+SDK_INC_EXTRA=""
+if [ -d "../MacKernelSDK/Headers" ]; then
+    SDK_INC_EXTRA="-idirafter ../MacKernelSDK/Headers"
+fi
+
+KCOMMON="-mkernel -arch $ARCH -isysroot $SDK -DKERNEL -I$KERN $SDK_INC_EXTRA \
  -ISource/IO80211 -I../include/rtw \
  -fno-stack-protector -fno-builtin \
  -Wno-deprecated-declarations -Wno-inconsistent-missing-override"
