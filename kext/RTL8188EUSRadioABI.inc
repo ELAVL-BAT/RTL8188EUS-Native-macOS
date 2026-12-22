@@ -288,6 +288,11 @@ IOReturn RTWUSBController::radio88EAwdlOffch(const uint32_t *channel) {
         return kIOReturnNotReady;
     if (rxRecovery_.pending) return kIOReturnBusy;
     auto &ic = core_.sc_ic;
+    if (ch == 0U && (ic.ic_state != IEEE80211_S_RUN || !ic.ic_bss)) {
+        radioOffchState_ = 0;
+        radioOffchChannel_ = 0;
+        return kIOReturnSuccess;
+    }
     if (ic.ic_state != IEEE80211_S_RUN || !ic.ic_bss ||
         !ic.ic_bss->ni_chan || ic.ic_bss->ni_chan == IEEE80211_CHAN_ANYC)
         return kIOReturnBusy;

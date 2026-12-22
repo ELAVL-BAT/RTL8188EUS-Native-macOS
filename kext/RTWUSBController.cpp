@@ -318,6 +318,7 @@ int RTWUSBController::stateTransition(ieee80211com *ic,ieee80211_state state,int
     s->observeScanTransition(previous,state,requestedChannel,result?result:rtwn_io_error(core));
     if(!result&&state==IEEE80211_S_RUN){s->lastBeaconMs_=nowMS();s->resetRateControl();}
     else if(state==IEEE80211_S_SCAN||state==IEEE80211_S_INIT)s->lastBeaconMs_=0;
+    if(state!=IEEE80211_S_RUN&&s->radioOffchState_){s->radioOffchState_=0;s->radioOffchChannel_=0;}
     if(!result)s->wpaStateChanged(previous);
     if(!result&&!s->is88Family()){
         if(state==IEEE80211_S_RUN&&ic->ic_bss&&ic->ic_bss->ni_chan&&ic->ic_bss->ni_chan!=IEEE80211_CHAN_ANYC){
@@ -2156,7 +2157,7 @@ bool RTWUSBController::start(IOService*provider) {
     if(!lifecycleLock_||!loop_||!completionLock_||!cleanupCall_){reportStartStage("locks-workloop",kIOReturnNoMemory);releasePlatform();return false;}
     if(!super::start(provider)){reportStartStage("network-super-start",kIOReturnError);releasePlatform();return false;}
     // Immutable identity is published once, independently of periodic counters.
-    setProperty("RTWDiagDriverBuild",(unsigned long long)69,64);
+    setProperty("RTWDiagDriverBuild",(unsigned long long)70,64);
     usb_=OSDynamicCast(IOUSBHostInterface,provider);
     if(!usb_||!usb_->open(this)){reportStartStage("usb-open",kIOReturnNotOpen);releasePlatform();super::stop(provider);markTeardownReady();return false;}
     usbOpened_=present_=true;
@@ -2789,6 +2790,7 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
     userRadioDisabled_ = false;
     const bool warmLegacy = !is88Family() && running_ && enabled_ && !core_.core_error;
     if (warmLegacy) {
+        radioOffchState_ = 0; radioOffchChannel_ = 0;
         cancelWpaRecovery();
         resetRateControl();
         if (core_.sc_ic.ic_state > IEEE80211_S_SCAN)
@@ -2910,6 +2912,7 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
 IOReturn RTWUSBController::radioLeave() {
     userRadioDisabled_ = true;
     if (!is88Family() && running_ && !sleeping_ && !core_.core_error) {
+        radioOffchState_ = 0; radioOffchChannel_ = 0;
         cancelWpaRecovery();
         resetRateControl();
         if (core_.sc_ic.ic_state > IEEE80211_S_SCAN)
@@ -3234,6 +3237,11 @@ IOReturn RTWUSBController::radioAwdlOffch(const uint32_t *channel) {
     /* Linked-state first: while idle the RTW88 backend is torn down and a
      * channel check would misreport a legal AWDL channel as invalid. */
     if (rxRecovery_.pending) return kIOReturnBusy;
+    if (ch == 0U && (ic.ic_state != IEEE80211_S_RUN || !ic.ic_bss)) {
+        radioOffchState_ = 0;
+        radioOffchChannel_ = 0;
+        return kIOReturnSuccess;
+    }
     if (ic.ic_state != IEEE80211_S_RUN || !ic.ic_bss) return kIOReturnBusy;
     if (ch && !permits88Channel(ch)) {
         radioOffchLastErr_ = EACCES;
