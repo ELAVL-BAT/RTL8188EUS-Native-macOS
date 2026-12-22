@@ -1118,7 +1118,10 @@ int RTWUSBController::sendFrame(mbuf_t packet,ieee80211_node*node) {
     options.qsel=options.data?(qos&&ac==nativeAC?(uint8_t)tid:queues[ac]):0x12;
     options.sequence=((uint16_t)header.i_seq[0]|(uint16_t)header.i_seq[1]<<8)>>4;
     options.short_preamble=(ic.ic_flags&IEEE80211_F_SHPREAMBLE)&&options.rate>=1&&options.rate<=3;
-    if(legacyHT&&options.rate>=12&&authorized()&&options.qsel==tid&&
+    /* Diagnostic gate: frames sent with A-MPDU (AGG_EN) correlate with TCP/open-port UDP
+     * getting no reply on en3 (live counters 2026-12-22); keep plain HT QoS until proven. */
+    static constexpr bool kTxAMPDUEnabled=false;
+    if(kTxAMPDUEnabled&&legacyHT&&options.rate>=12&&authorized()&&options.qsel==tid&&
        !(ic.ic_tid_noack&(1U<<tid))&&!(header.i_fc[0]&IEEE80211_FC0_SUBTYPE_NODATA)&&
        !(header.i_fc[1]&IEEE80211_FC1_MORE_FRAG)&&!(header.i_seq[0]&15U)&&
        qos&&(qosBytes[0]&IEEE80211_QOS_ACK_POLICY_MASK)==IEEE80211_QOS_ACK_POLICY_NORMAL&&
