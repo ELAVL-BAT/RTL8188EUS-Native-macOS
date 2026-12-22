@@ -2156,7 +2156,7 @@ bool RTWUSBController::start(IOService*provider) {
     if(!lifecycleLock_||!loop_||!completionLock_||!cleanupCall_){reportStartStage("locks-workloop",kIOReturnNoMemory);releasePlatform();return false;}
     if(!super::start(provider)){reportStartStage("network-super-start",kIOReturnError);releasePlatform();return false;}
     // Immutable identity is published once, independently of periodic counters.
-    setProperty("RTWDiagDriverBuild",(unsigned long long)68,64);
+    setProperty("RTWDiagDriverBuild",(unsigned long long)69,64);
     usb_=OSDynamicCast(IOUSBHostInterface,provider);
     if(!usb_||!usb_->open(this)){reportStartStage("usb-open",kIOReturnNotOpen);releasePlatform();super::stop(provider);markTeardownReady();return false;}
     usbOpened_=present_=true;

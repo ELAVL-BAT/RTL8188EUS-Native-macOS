@@ -295,11 +295,19 @@ IOReturn RTWUSBController::radio88EAwdlOffch(const uint32_t *channel) {
     const unsigned homeUnsigned = ieee80211_chan2ieee(&ic, ic.ic_bss->ni_chan);
     if (homeUnsigned < 1U || homeUnsigned > 13U) return kIOReturnNotReady;
     const uint8_t home = (uint8_t)homeUnsigned;
+    auto fastSetChan88E = [&](uint8_t target) {
+        /* 20 MHz 2.4 GHz AWDL off-channel hop: rtwn_set_chan() performs ~18
+         * synchronous USB control transfers (~44.5 ms), exceeding AWDL's 20 ms
+         * early-wake cap and missing every 16.4 ms AW. Update only the RF
+         * channel word (~2 ms); 20 MHz BB/MAC and TX power stay intact. */
+        rtwn_rf_write(&core_, 0, R92C_RF_CHNLBW,
+            (core_.rf_chnlbw[0] & ~0xfffU) | (uint32_t)target | R88E_RF_CHNLBW_BW20);
+    };
 
     if (ch == 0U || ch == home) {
         if (radioOffchState_) {
             ++radioOffchDiag_.back;
-            rtwn_set_chan(&core_, &ic.ic_channels[home], nullptr);
+            fastSetChan88E(home);
             const int err = rtwn_io_error(&core_);
             radioOffchState_ = 0;
             radioOffchChannel_ = 0;
@@ -326,7 +334,7 @@ IOReturn RTWUSBController::radio88EAwdlOffch(const uint32_t *channel) {
     }
     ++radioOffchDiag_.out;
     radioOffchChannel_ = (uint8_t)ch;
-    rtwn_set_chan(&core_, &ic.ic_channels[ch], nullptr);
+    fastSetChan88E((uint8_t)ch);
     const int err = rtwn_io_error(&core_);
     if (err) {
         ++radioOffchDiag_.outFail;

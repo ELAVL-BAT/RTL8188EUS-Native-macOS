@@ -155,6 +155,7 @@ void		rtwn_fw_reset(struct rtwn_softc *);
 int rtwn_init(struct _ifnet *);
 void rtwn_stop(struct _ifnet *);
 void rtwn_rf_init(struct rtwn_softc *);
+void rtwn_rf_write(struct rtwn_softc *, int, uint16_t, uint32_t);
 void rtwn_set_chan(struct rtwn_softc *, struct ieee80211_channel *, struct ieee80211_channel *);
 void rtwn_delay(struct rtwn_softc *, uint32_t);
 int rtwn_io_error(struct rtwn_softc *);
