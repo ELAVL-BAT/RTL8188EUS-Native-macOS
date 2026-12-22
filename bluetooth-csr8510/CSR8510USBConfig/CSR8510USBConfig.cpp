@@ -8,8 +8,8 @@
  *    the spawned IOUSBHostInterface nodes via USBDeviceOpenSeize.
  * 2. CSR8510LiluHost (IOResources match) + Lilu _cs_validate_page hook:
  *    Patch 1: Patches bluetoothd's FoundBluetoothInterfaces() Isoch alternate-setting loop bound
- *    from 6 down to 3 (alt=0..2), allowing macOS bluetoothd to accept genuine & clone 0A12:0001
- *    dongles on the native THIRD_PARTY_DONGLE (standard HCI) transport path.
+ *    from 6 or 7 (Tahoe 26.7.5) down to 3 (alt=0..2), allowing macOS bluetoothd to accept genuine
+ *    & clone 0A12:0001 dongles on the native THIRD_PARTY_DONGLE (standard HCI) transport path.
  *    Patch 2: Makes initCmdReadLocalExtendedFeaturesCB() treat HCI_Read_Local_Extended_Features
  *    errors (0x01 Unknown HCI Command on BT 2.0 + EDR BlueCore4-ROM clones) as non-fatal (status=0)
  *    so bluetoothd completes HCI initialization instead of restarting in a loop.
@@ -120,7 +120,8 @@ static void patched_cs_validate_page(vnode_t vp, memory_object_t pager,
     const size_t pageBytes = static_cast<size_t>(PAGE_SIZE);
 
     for (size_t p = 0; p + 16 < pageBytes; p++) {
-        if (buf[p] != 0x83 || (buf[p + 1] & 0xF8) != 0xF8 || buf[p + 2] != 0x06)
+        if (buf[p] != 0x83 || (buf[p + 1] & 0xF8) != 0xF8 ||
+            (buf[p + 2] != 0x06 && buf[p + 2] != 0x07))
             continue;
 
         size_t after = 0;
@@ -148,31 +149,40 @@ static void patched_cs_validate_page(vnode_t vp, memory_object_t pager,
         for (size_t r = foundClose + 3; r <= cmp2Max; r++) {
             if (buf[r] == 0x83 && (buf[r + 1] & 0xF8) == 0xF8 &&
                 buf[r + 2] == 0x06 && buf[r + 3] == 0x75) {
+                const uint8_t oldBound = buf[p + 2];
                 buf[p + 2] = 0x03;
                 buf[r + 2] = 0x03;
                 OSIncrementAtomic(&gPatchedCount);
-                IOLog("CSR8510USBConfig: patched bluetoothd FoundBluetoothInterfaces alt 6->3 (off1=%zu off2=%zu)\n",
-                      p, r);
+                IOLog("CSR8510USBConfig: patched bluetoothd FoundBluetoothInterfaces alt %u->3 (off1=%zu off2=%zu)\n",
+                      oldBound, p, r);
                 break;
             }
         }
     }
 
     /* Patch 2: initCmdReadLocalExtendedFeaturesCB error -> non-fatal (0) for BT 2.0 controllers.
-     * Pattern (27 bytes, unique in bluetoothd):
+     * Pattern (37 bytes, disambiguated from initCmdReadStoreLinkKeysCB on the same 4 KB page):
      *   48 8D 35 ?? ?? ?? ??   leaq "initCmdReadLocalExtendedFeaturesCB"(%rip), %rsi
      *   89 DF                  movl %ebx, %edi          --> 31 FF (xorl %edi, %edi)
      *   E8 ?? ?? ?? ??         callq initCmdNext
      *   48 8B 05 ?? ?? ?? ??   movq __stack_chk_guard@GOTPCREL(%rip), %rax
      *   48 8B 00               movq (%rax), %rax
-     *   48 3B 45               cmpq -xx(%rbp), %rax
+     *   48 3B 45 D8            cmpq -0x28(%rbp), %rax
+     *   75 0D                  jne +0xd (__stack_chk_fail)
+     *   48 83 C4 20            addq $0x20, %rsp
+     *   5B                     popq %rbx
+     *   41 5C                  popq %r12
      */
-    for (size_t p = 0; p + 27 <= pageBytes; p++) {
+    for (size_t p = 0; p + 37 <= pageBytes; p++) {
         if (buf[p] == 0x48 && buf[p + 1] == 0x8D && buf[p + 2] == 0x35 &&
             buf[p + 7] == 0x89 && buf[p + 8] == 0xDF && buf[p + 9] == 0xE8 &&
             buf[p + 14] == 0x48 && buf[p + 15] == 0x8B && buf[p + 16] == 0x05 &&
             buf[p + 21] == 0x48 && buf[p + 22] == 0x8B && buf[p + 23] == 0x00 &&
-            buf[p + 24] == 0x48 && buf[p + 25] == 0x3B && buf[p + 26] == 0x45) {
+            buf[p + 24] == 0x48 && buf[p + 25] == 0x3B && buf[p + 26] == 0x45 &&
+            buf[p + 27] == 0xD8 && buf[p + 28] == 0x75 && buf[p + 29] == 0x0D &&
+            buf[p + 30] == 0x48 && buf[p + 31] == 0x83 && buf[p + 32] == 0xC4 &&
+            buf[p + 33] == 0x20 && buf[p + 34] == 0x5B && buf[p + 35] == 0x41 &&
+            buf[p + 36] == 0x5C) {
             buf[p + 7] = 0x31;
             buf[p + 8] = 0xFF;
             OSIncrementAtomic(&gPatchedExtFeatCount);
