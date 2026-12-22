@@ -192,6 +192,7 @@ public:
 	void syncMac();
 	bool copyBeacon(const uint8_t bssid[6], uint8_t *msg);
 	uint32_t copyBeaconFrame(const uint8_t bssid[6], uint8_t *frame, uint32_t max);
+	bool hasScannedBssid(const uint8_t bssid[6], const uint8_t *ssid, uint8_t ssidLen);
 	bool countryCode(char cc[2]);
 	uint32_t hotChannels(uint16_t *spec, uint32_t max);
 	void countTx() { __atomic_fetch_add(&_txPkts, 1, __ATOMIC_RELAXED); }

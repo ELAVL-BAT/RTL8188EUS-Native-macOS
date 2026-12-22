@@ -8,8 +8,8 @@
  *    the spawned IOUSBHostInterface nodes via USBDeviceOpenSeize.
  * 2. CSR8510LiluHost (IOResources match) + Lilu _cs_validate_page hook:
  *    Patch 1: Patches bluetoothd's FoundBluetoothInterfaces() Isoch alternate-setting loop bound
- *    from 6 or 7 (Tahoe 26.7.5) down to 3 (alt=0..2), allowing macOS bluetoothd to accept genuine
- *    & clone 0A12:0001 dongles on the native THIRD_PARTY_DONGLE (standard HCI) transport path.
+ *    from 6 or 7 (Tahoe 26.7.5) down to 1 (alt=0 only), allowing macOS bluetoothd to accept genuine
+ *    & clone 0A12:0001 dongles without activating Isoch alt 1/2 before HCI_Reset.
  *    Patch 2: Makes initCmdReadLocalExtendedFeaturesCB() treat HCI_Read_Local_Extended_Features
  *    errors (0x01 Unknown HCI Command on BT 2.0 + EDR BlueCore4-ROM clones) as non-fatal (status=0)
  *    so bluetoothd completes HCI initialization instead of restarting in a loop.
@@ -150,10 +150,10 @@ static void patched_cs_validate_page(vnode_t vp, memory_object_t pager,
             if (buf[r] == 0x83 && (buf[r + 1] & 0xF8) == 0xF8 &&
                 buf[r + 2] == 0x06 && buf[r + 3] == 0x75) {
                 const uint8_t oldBound = buf[p + 2];
-                buf[p + 2] = 0x03;
-                buf[r + 2] = 0x03;
+                buf[p + 2] = 0x01;
+                buf[r + 2] = 0x01;
                 OSIncrementAtomic(&gPatchedCount);
-                IOLog("CSR8510USBConfig: patched bluetoothd FoundBluetoothInterfaces alt %u->3 (off1=%zu off2=%zu)\n",
+                IOLog("CSR8510USBConfig: patched bluetoothd FoundBluetoothInterfaces alt %u->1 (off1=%zu off2=%zu)\n",
                       oldBound, p, r);
                 break;
             }

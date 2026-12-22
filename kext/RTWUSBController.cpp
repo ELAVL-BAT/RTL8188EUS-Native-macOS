@@ -2811,18 +2811,48 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
         core_.sc_ic.ic_flags &= ~IEEE80211_F_PSK;
     }
     static const uint8_t zero[6] = {};
-    if (memcmp(join->bssid, zero, 6)) {
-        IEEE80211_ADDR_COPY(core_.sc_ic.ic_des_bssid, join->bssid);
-        core_.sc_ic.ic_flags |= IEEE80211_F_DESBSSID;
-    } else {
-        core_.sc_ic.ic_flags &= ~IEEE80211_F_DESBSSID;
+    auto &ic = core_.sc_ic;
+    /* Resolve target channel before warmLegacy resets ic_state / ic_tree. */
+    uint8_t want = 0;
+    if (scanCache_) {
+        const uint64_t now = nowMS();
+        uint64_t best = 0;
+        for (uint32_t k = 0; k < kScanCacheMax; k++) {
+            const auto &b = scanCache_[k];
+            if (!scanCacheMs_[k] || now - scanCacheMs_[k] > kScanCacheAgeMs) continue;
+            if (b.ssid_len != join->ssid_len || memcmp(b.ssid, join->ssid, b.ssid_len)) continue;
+            if (memcmp(join->bssid, zero, 6) && memcmp(join->bssid, b.bssid, 6)) continue;
+            if (!b.channel || !permitsRadioChannel(b.channel) || scanCacheMs_[k] <= best) continue;
+            best = scanCacheMs_[k]; want = b.channel;
+        }
     }
-    core_.sc_ic.ic_des_esslen = join->ssid_len;
-    memcpy(core_.sc_ic.ic_des_essid, join->ssid, join->ssid_len);
+    if (!want) {
+        uint8_t bestRssi = 0;
+        for (struct ieee80211_node *node = RB_MIN(ieee80211_tree, &ic.ic_tree);
+             node; node = RB_NEXT(ieee80211_tree, &ic.ic_tree, node)) {
+            if (node->ni_esslen != join->ssid_len || memcmp(node->ni_essid, join->ssid, join->ssid_len)) continue;
+            if (memcmp(join->bssid, zero, 6) && memcmp(join->bssid, node->ni_bssid, 6)) continue;
+            if (!node->ni_chan || node->ni_chan == IEEE80211_CHAN_ANYC) continue;
+            const uint8_t ch = (uint8_t)ieee80211_chan2ieee(&ic, node->ni_chan);
+            if (!ch || !permitsRadioChannel(ch)) continue;
+            if (!want || node->ni_rssi > bestRssi) {
+                want = ch;
+                bestRssi = node->ni_rssi;
+            }
+        }
+    }
+    if (memcmp(join->bssid, zero, 6)) {
+        IEEE80211_ADDR_COPY(ic.ic_des_bssid, join->bssid);
+        ic.ic_flags |= IEEE80211_F_DESBSSID;
+    } else {
+        ic.ic_flags &= ~IEEE80211_F_DESBSSID;
+    }
+    ic.ic_des_esslen = join->ssid_len;
+    memcpy(ic.ic_des_essid, join->ssid, join->ssid_len);
     joinRequested_ = true;
     IOReturn result = kIOReturnSuccess;
     if (warmLegacy) {
-        ieee80211_begin_scan(&core_.sc_ic.ic_if);
+        ieee80211_begin_scan(&ic.ic_if);
         if (rtwn_io_error(&core_)) {
             quiesce(true);
             return kIOReturnIOError;
@@ -2834,11 +2864,10 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
     /* Join on the known channel. The restart above begins a full sweep
      * (36 channels, ~8-10 s) and airportd gives up after ~10 s (-3905:
      * 2026-11-26 20:55, first join after Wi-Fi power-on). With the network
-     * in scanCache_ or ic_tree, drop every other channel from the sweep; if
-     * it is not found there, net80211 starts the next round on all channels. */
-    auto &ic = core_.sc_ic;
-    uint8_t want = 0;
-    if (scanCache_ && ic.ic_state == IEEE80211_S_SCAN) {
+     * in scanCache_ or ic_tree, drop every other channel from the sweep and
+     * hop straight to it instead of dwelling on channel 1 first; if it is not
+     * found there, net80211 starts the next round on all channels. */
+    if (!want && scanCache_ && ic.ic_state == IEEE80211_S_SCAN) {
         const uint64_t now = nowMS();
         uint64_t best = 0;
         for (uint32_t k = 0; k < kScanCacheMax; k++) {
@@ -2865,10 +2894,14 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
             }
         }
     }
-    if (want) {
+    if (want && ic.ic_state == IEEE80211_S_SCAN) {
         for (unsigned c = 0; c <= IEEE80211_CHAN_MAX; c++)
             if (c != want) clrbit(ic.ic_chan_scan, c);
         if (isset(ic.ic_chan_active, want)) setbit(ic.ic_chan_scan, want);
+        if (!ic.ic_bss || !ic.ic_bss->ni_chan || ic.ic_bss->ni_chan == IEEE80211_CHAN_ANYC ||
+            ieee80211_chan2ieee(&ic, ic.ic_bss->ni_chan) != want) {
+            ieee80211_next_scan(&ic.ic_if);
+        }
     }
     return result;
 }

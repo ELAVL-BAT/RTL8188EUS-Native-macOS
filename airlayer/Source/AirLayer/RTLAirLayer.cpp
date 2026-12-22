@@ -868,8 +868,9 @@ IOReturn RTLAirInterface::setWCL_ASSOCIATE(apple80211AssocCandidates *cand)
 		LOG("associate: key length %u is not a PMK, unsupported", keyLen);
 		return kIOReturnUnsupported;
 	}
-	if (*(const uint32_t *)(c + 532) > 0)
-		memcpy(j.bssid, c + 540, 6);             /* first candidate */
+	if (*(const uint32_t *)(c + 532) > 0 &&
+	    _ctrl->hasScannedBssid(c + 540, j.ssid, j.ssid_len))
+		memcpy(j.bssid, c + 540, 6);             /* first scanned candidate */
 	LOG("associate: ssid_len %u, auth %u/%u, cipher %u, %u candidates", ssidLen,
 	    *(const uint32_t *)(c + 16), upperAuth,
 	    *(const uint32_t *)(key + 8), *(const uint32_t *)(c + 532));
@@ -2461,10 +2462,10 @@ IOReturn RTLAirController::getCARD_CAPABILITIES(IO80211SkywalkInterface *, apple
 	 * picked SAE and failed with 'wrong password', while the WPA2-PSK
 	 * path with PBKDF2 PMK derivation works). */
 	/* p[13] |= 0x08; */
-	/* Apple80211IsAuthSelAllowed also needs the PMF capability: _getMFPCaps
-	 * reports "no PMF" unless userspace byte 6 has bit 0 or 4 (kernel p[10]).
-	 * Broadcom sets 0x10 when its firmware supports management frame protection. */
-	p[10] |= 0x10;
+	/* Keep PMF clear: RTWUSBController (OpenBSD net80211) does not set
+	 * IEEE80211_C_MFP. Advertising PMF here makes Tahoe airportd fail
+	 * WPA2/WPA3 transition APs with INVALID_AKMS (matches Ventura d136433). */
+	/* p[10] |= 0x10; */
 	return kIOReturnSuccess;
 }
 
@@ -2797,6 +2798,22 @@ uint32_t RTLAirController::hotChannels(uint16_t *spec, uint32_t max)
 	}
 	IOLockUnlock(_lock);
 	return n;
+}
+
+bool RTLAirController::hasScannedBssid(const uint8_t bssid[6], const uint8_t *ssid, uint8_t ssidLen)
+{
+	bool found = false;
+	IOLockLock(_lock);
+	for (uint32_t i = 0; i < _scanCount; i++) {
+		if (!memcmp(_scan[i].bssid, bssid, 6) &&
+		    _scan[i].ssid_len == ssidLen &&
+		    !memcmp(_scan[i].ssid, ssid, ssidLen)) {
+			found = true;
+			break;
+		}
+	}
+	IOLockUnlock(_lock);
+	return found;
 }
 
 bool RTLAirController::countryCode(char cc[2])
