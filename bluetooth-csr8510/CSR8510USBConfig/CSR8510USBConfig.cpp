@@ -13,6 +13,9 @@
  *    Patch 2: Makes initCmdReadLocalExtendedFeaturesCB() treat HCI_Read_Local_Extended_Features
  *    errors (0x01 Unknown HCI Command on BT 2.0 + EDR BlueCore4-ROM clones) as non-fatal (status=0)
  *    so bluetoothd completes HCI initialization instead of restarting in a loop.
+ *    Patch 3: Patches OI_HciIfc_SendCommand_USB() DeviceRequestAsync bmRequestType from 0x21
+ *    (Class|Interface) to 0x20 (Class|Device), matching BT Core Spec Vol 4 Part B §2.2 so
+ *    BlueCore4-ROM 0A12:0001 (bcdDevice 0x0134) does not stall endpoint 0 with 0xe00002d6 timeouts.
  */
 #include <Headers/plugin_start.hpp>
 #include <Headers/kern_api.hpp>
@@ -103,6 +106,7 @@ bool CSR8510LiluHost::start(IOService *provider)
 static mach_vm_address_t orig_cs_validate {};
 static volatile SInt32 gPatchedCount = 0;
 static volatile SInt32 gPatchedExtFeatCount = 0;
+static volatile SInt32 gPatchedCmdReqCount = 0;
 
 static void patched_cs_validate_page(vnode_t vp, memory_object_t pager,
                                      memory_object_offset_t page_offset, const void *data,
@@ -187,6 +191,27 @@ static void patched_cs_validate_page(vnode_t vp, memory_object_t pager,
             buf[p + 8] = 0xFF;
             OSIncrementAtomic(&gPatchedExtFeatCount);
             IOLog("CSR8510USBConfig: patched bluetoothd initCmdReadLocalExtendedFeaturesCB (off=%zu)\n", p);
+            break;
+        }
+    }
+
+    /* Patch 3: OI_HciIfc_SendCommand_USB() DeviceRequestAsync bmRequestType 0x21 -> 0x20.
+     * Exact 37-byte sequence within one 4 KB page (0x1000e9fd6..0x1000e9ffb on Tahoe 26.7.5). */
+    static const uint8_t kHciCmdReqPat[37] = {
+        0x48, 0xC7, 0x46, 0x10, 0x00, 0x00, 0x00, 0x00, /* movq $0, 16(%rsi) */
+        0xC6, 0x06, 0x21,                               /* movb $0x21, (%rsi) -> 0x20 */
+        0x41, 0x0F, 0xB7, 0x46, 0x18,                   /* movzwl 24(%r14), %eax */
+        0x66, 0x89, 0x46, 0x06,                         /* movw %ax, 6(%rsi) */
+        0x49, 0x8B, 0x46, 0x10,                         /* movq 16(%r14), %rax */
+        0x48, 0x89, 0x46, 0x08,                         /* movq %rax, 8(%rsi) */
+        0x41, 0x0F, 0xB6, 0x47, 0x18,                   /* movzbl 24(%r15), %eax */
+        0x66, 0x89, 0x46, 0x04                          /* movw %ax, 4(%rsi) */
+    };
+    for (size_t p = 0; p + sizeof(kHciCmdReqPat) <= pageBytes; p++) {
+        if (memcmp(buf + p, kHciCmdReqPat, sizeof(kHciCmdReqPat)) == 0) {
+            buf[p + 10] = 0x20;
+            OSIncrementAtomic(&gPatchedCmdReqCount);
+            IOLog("CSR8510USBConfig: patched bluetoothd HCI cmd bmRequestType 0x21->0x20 (off=%zu)\n", p);
             break;
         }
     }

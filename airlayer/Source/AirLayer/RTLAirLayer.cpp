@@ -389,6 +389,14 @@ uintptr_t RTLAirInterface::getSupportedMediaArray(unsigned int *media, unsigned 
 	return kIOReturnSuccess;
 }
 
+/* Radio does not offload IP/TCP/UDP checksums or TSO; overriding
+ * IO80211InfraInterface::getHardwareAssists (which returns 1<<26 for STA
+ * role) keeps XNU computing full checksums in software on en3. */
+uintptr_t RTLAirInterface::getHardwareAssists()
+{
+	return 0;
+}
+
 /* Order of AppleBCMWLANSkywalkInterface::start(AppleBCMWLANCore*, RegistrationInfo*). */
 bool RTLAirInterface::startWithRegistration(RTLAirController *ctrl, void *regInfo)
 {
@@ -2003,7 +2011,7 @@ bool RTLAirController::start(IOService *provider)
 	uint32_t awdl = 0;
 	PE_parse_boot_argn("rtlawdl", &awdl, sizeof(awdl));
 	_awdlArmed = awdl != 0;
-	LOG("start 0.32, rtlair=%u rtlairstep=%u rtlawdl=%u", armed, step, awdl);
+	LOG("start 0.33, rtlair=%u rtlairstep=%u rtlawdl=%u", armed, step, awdl);
 	if (step == 1) {
 		LOG("rtlairstep 1: nub only");
 		return false;
@@ -2407,7 +2415,7 @@ IOReturn RTLAirController::getDRIVER_VERSION(IO80211SkywalkInterface *, apple802
 	STUB_ENTER();
 	if (!vd)
 		return kIOReturnBadArgument;
-	putStr((uint8_t *)vd, "RTL8188AirLayer 0.32 (radio ABI 2)");
+	putStr((uint8_t *)vd, "RTL8188AirLayer 0.33 (radio ABI 2)");
 	return kIOReturnSuccess;
 }
 
