@@ -1,45 +1,49 @@
-# Architecture: RTL8188EUS (`2357:010C`) + CSR8510 A10 (`0A12:0001`) on macOS
+# Architecture: RTL8188EUS (`2357:010C`) + Budget CSR8510 Clone (`0A12:0001`) on macOS
 
-This document describes the combined Wi-Fi, AWDL/AirDrop, and Bluetooth Low Energy (BLE) architecture enabling an **RTL8188EUS** 2.4 GHz USB Wi-Fi dongle (`2357:010C`) and a **CSR8510 A10** USB Bluetooth 4.0 dongle (`0A12:0001`) to function together as a native macOS AirDrop-capable wireless combo on Intel macOS 13 Ventura and macOS 26 Tahoe (and portable to macOS 14/15).
+This document describes the native macOS **Wi-Fi** and **classic Bluetooth audio** stack combining a **TP-Link RTL8188EUS** 2.4 GHz USB Wi-Fi adapter (`2357:010C`) and a budget **CSR8510 clone** (`0A12:0001`, `bcdDevice = 0x0134`, BlueCore4-ROM Bluetooth 2.0 + EDR) on Intel macOS 26 Tahoe (with a Ventura `22.*` layer kept in-tree).
+
+**AirDrop is not supported on this hardware combo** because the budget `bcdDevice = 0x0134` clone has **no Bluetooth Low Energy (BLE)** radio. Bluetooth in this project is intentionally targeted at **wireless headphones and speakers** (classic Bluetooth audio: A2DP / AVRCP).
 
 ---
 
 ## 1. End-to-End Stack Diagram
 
-```
+```text
 +----------------------------------------------------------------------------------+
 |                            macOS User Space & Daemons                            |
-|   Wi-Fi Menu / airportd            sharingd (AirDrop)        bluetoothd / CoreBT |
-+-------------+-----------------------------+--------------------------+-----------+
-              | en1 (IO80211Infra)          | awdl0 (IO80211AWDL)      | HCI / BLE
-              v                             v                          |
-+-----------------------------------------------------+                |
-|  AirLayer Kext (OS-specific IO80211 vtable ABI)     |                |
-|   - macOS 13 Ventura (22.*): RTL8188AirLayerVentura |                |
-|   - macOS 26 Tahoe   (25.*): RTL8188AirLayer        |                |
-|   - RTLAirNub -> RTLAirController -> RTLAwdInterface|                |
-+-------------------------+---------------------------+                |
-                          | RTLRadioABI (ABI-2)                        |
-                          | callPlatformFunction("rtlRadio*")          |
-                          v                                            v
+|       Wi-Fi Menu / airportd                        bluetoothd / CoreAudio BT     |
+|     (no AirDrop: no BLE hardware)                (wireless headphones/speakers)  |
++------------------+---------------------------------------------+-----------------+
+                   | native en* (IO80211Infra)                   | Classic BT HCI
+                   v                                             | (A2DP / AVRCP)
++-----------------------------------------------------+          |
+|  AirLayer Kext (OS-specific IO80211 vtable ABI)     |          |
+|   - macOS 26 Tahoe   (25.*): RTL8188AirLayer        |          |
+|   - macOS 13 Ventura (22.*): RTL8188AirLayerVentura |          |
+|   - RTLAirNub -> RTLAirController                   |          |
++-------------------------+---------------------------+          |
+                          | RTLRadioABI (ABI-2)                  |
+                          | callPlatformFunction("rtlRadio*")    |
+                          v                                      v
 +-----------------------------------------------------+   +------------------------+
-|  TahoeRealtekWiFi.kext (IOProvider: IOUSBHostIface) |   | BlueToolFixup.kext     |
-|   - RTWUSBController (gate-serialized radio ops)    |   | + Lilu.kext            |
-|   - RTL8188EUS backend (2.4 GHz 802.11n)            |   | + LaunchDaemon:        |
-|   - net80211 / rtwn RX/TX & data-hook tap           |   |   SupportsMultiple     |
-+-------------------------+---------------------------+   |   Advertising = false  |
-                          |                               +------------+-----------+
+|  TahoeRealtekWiFi.kext (IOProvider: IOUSBHostIface) |   | CSR8510USBConfig.kext  |
+|   - RTWUSBController (gate-serialized radio ops)    |   | (v0.3.3 Lilu plugin)   |
+|   - RTL8188EUS backend (2.4 GHz 802.11n HT20)       |   | + BlueToolFixup.kext   |
+|   - net80211 / rtwn RX/TX & data-hook tap           |   | + Lilu.kext            |
++-------------------------+---------------------------+   +------------+-----------+
+                          |                                            |
                           | USB Bulk/Ctrl                              | USB HCI
                           v                                            v
            +-----------------------------+              +--------------------------+
-           | RTL8188EUS (VID 2357:010C)  |              | CSR8510 A10 (0A12:0001)  |
-           | 2.4 GHz 802.11n USB Wi-Fi   |              | Bluetooth 4.0 + BLE      |
+           | RTL8188EUS (VID 2357:010C)  |              | CSR8510 Clone (0A12:0001)|
+           | TP-Link 2.4 GHz 802.11n     |              | bcdDevice 0x0134         |
+           | (no 5 GHz radio)            |              | BT 2.0 + EDR (no BLE)    |
            +-----------------------------+              +--------------------------+
 ```
 
 ---
 
-## 2. Wi-Fi & Software AWDL Plane (`TahoeRealtekWiFi.kext` + `RTL8188AirLayer*.kext`)
+## 2. Wi-Fi Plane (`TahoeRealtekWiFi.kext` + `RTL8188AirLayer*.kext`)
 
 ### 2.1 Radio Driver (`TahoeRealtekWiFi.kext`)
 `TahoeRealtekWiFi.kext` attaches to the USB interface (`IOUSBHostInterface`) of the RTL8188EUS (`2357:010C`) via `RTWUSBController`. It manages USB control/bulk transfers, firmware upload, PHY/RF calibration, and 802.11 frame TX/RX.
@@ -48,65 +52,55 @@ To decouple hardware control from Apple's private `IO80211Family` / `IOSkywalkFa
 
 - **Control & association**: `Abi`, `Mac`, `Status`, `Channels`, `ScanStart`, `ScanCopy`, `Join`, `Leave`
 - **Data path**: `DataHook` (diverting delivered Ethernet frames at `ieee80211_enqueue_data`), `Tx`, `Tx80211`
-- **AWDL scheduling**: `AwdlHook`, `SetChannel`, `AwdlOffch`, `AwdlRate`, `AwdlTxStat`
+- **Optional experimental AWDL hooks**: `AwdlHook`, `SetChannel`, `AwdlOffch`, `AwdlRate`, `AwdlTxStat` (unused unless `rtlawdl=1` is passed; keep disabled on RTL8188EUS + BT 2.0 clones)
 
-When no AirLayer client attaches, these hooks remain dormant.
+### 2.2 IO80211 Presentation Layer (`RTL8188AirLayer.kext` / `RTL8188AirLayerVentura.kext`)
+`RTLAirNub` matches `IOProviderClass = RTWUSBController` and spawns `RTLAirController`, which subclasses Apple's private `IO80211Controller` / `IO80211InfraProtocol` hierarchy:
 
-### 2.2 IO80211 Presentation Layer (`RTL8188AirLayerVentura.kext` / `RTL8188AirLayer.kext`)
-`RTLAirNub` matches `IOProviderClass = RTWUSBController` and spawns `RTLAirController`, which subclasses Apple's private `IO80211Controller` / `IO80211InfraProtocol` / `IO80211AWDLProtocol` hierarchy:
-
-1. **macOS 13 Ventura (Darwin `22.*`)**: Built in `airlayer-ventura/` as `RTL8188AirLayerVentura.kext`.
-2. **macOS 26 Tahoe (Darwin `25.*`)**: Built in `airlayer/` as `RTL8188AirLayer.kext` against `IO80211_25_6_0.h`.
-3. **macOS 14 Sonoma (`23.*`) / macOS 15 Sequoia (`24.*`)**: Because Apple changes private `IO80211` / `IOSkywalk` class sizes and vtable slot layouts in every major release, running on 14 or 15 requires dumping the target kernelcache's vtables and regenerating the slot-exact header with `airlayer/Tools/re/gen_io80211.py`, then rebuilding `airlayer/`.
+1. **macOS 26 Tahoe (Darwin `25.*`)**: Built in `airlayer/` as `RTL8188AirLayer.kext` against `IO80211_25_6_0.h`. Verified live on `26.7.5 (25G450)`.
+2. **macOS 13 Ventura (Darwin `22.*`)**: Built in `airlayer-ventura/` as `RTL8188AirLayerVentura.kext`.
+3. **macOS 14 Sonoma (`23.*`) / macOS 15 Sequoia (`24.*`)**: Requires dumping the target kernelcache's vtables and regenerating the slot-exact header with `airlayer/Tools/re/gen_io80211.py`, then rebuilding `airlayer/`.
 
 At boot, `VersionGate.h` compares the running `kern.osversion` against `KnownBuilds.inc` and only activates when the build is listed or explicitly permitted via `rtlairtrust=<build>`.
 
----
-
-## 3. Bluetooth & BLE AirDrop Plane (`CSR8510 A10` + `BlueToolFixup` + LaunchDaemon)
-
-AirDrop uses **two** radios in sequence:
-1. **BLE (`bluetoothd` / `sharingd`)**: Advertises presence and discovers nearby Apple devices over Bluetooth Low Energy.
-2. **AWDL (`awdl0` / Wi-Fi)**: Brings up the peer-to-peer Wi-Fi link to exchange mDNS/TLS/file payloads.
-
-If BLE discovery or BLE advertising fails, `awdl0` is never triggered by `sharingd` and AirDrop stays blank.
-
-### 3.1 Root Cause of CSR8510 A10 BLE Failure on macOS 12–26
-With `Lilu.kext` + `BlueToolFixup.kext` and OpenCore NVRAM resets (`bluetoothExternalDongleFailed = <00>`, `bluetoothInternalControllerInfo = <14 zero bytes>`), macOS recognizes the CSR8510 A10 (`0A12:0001`) and enables Classic Bluetooth + basic LE transport.
-
-However, as documented in `DrogaBox/RTL8814Native/Docs/AWDL_AIRDROP_BLE_CONTROLADOR.md` (§8), `bluetoothd` classifies USB dongles as `THIRD_PARTY_DONGLE` and defaults the internal capability `SupportsMultipleAdvertising` to `true`:
-
-1. During BLE stack startup, `bluetoothd` calls `LE_InitMultipleAdvertising` (vendor multi-advertising command).
-2. CSR8510 A10 hardware only implements a **single** standard BLE advertising instance and rejects multi-advertising initialization with error `152` (`stackDidStart status = 0x0098`, `STATUS 712 for location 3`).
-3. Subsequent `LE_SetScanEnable` commands fail with `0x0C Command Disallowed`.
-4. macOS still displays Bluetooth as **On**, masking the broken BLE state while AirDrop silently fails to discover or be discovered.
-
-### 3.2 Verified Non-Invasive Fix (`bluetooth-csr8510/`)
-Rather than patching the `bluetoothd` binary (which breaks code signatures and SIP/AMFI), `bluetoothd` honors the `com.apple.MobileBluetooth.debug` preference domain:
-
-```sh
-sudo defaults write com.apple.MobileBluetooth.debug LE -dict SupportsMultipleAdvertising -bool false
-sudo pkill -x bluetoothd
-```
-
-With this preference set, `bluetoothd` logs:
-- `Overriding Multiple Advertising support`
-- `Using a single advertising instance`
-- `OI_OK`
-
-The LaunchDaemon [`bluetooth-csr8510/com.rtl8188eus.csr8510-airdrop-ble.plist`](../bluetooth-csr8510/com.rtl8188eus.csr8510-airdrop-ble.plist) ensures this override is applied automatically at boot (`RunAtLoad = true`) and restarts `bluetoothd` if it had already launched before the preference was written.
+### 2.3 Verified macOS 26 Tahoe (`25G450`) Wi-Fi Fixes
+- **HT RX rate double-offset (`TahoeRealtekWiFi.kext`, `kext/RTWFamilyDataPath.inc`)**: On RTL8188EU hardware, `RXDW3[5:0]` (`rxmcs`) already uses the unified hardware rate index (`0..11` CCK/OFDM when `rxht=0`, `12..19` for HT MCS0..MCS7 when `rxht=1`). Guarded the `+12U` normalization with `old.packet.rate_index < 12U` so 802.11n HT RX frames are no longer shifted to `24..31` and dropped by `acceptsLegacyReceiveRate()` on 1T1R hardware (which caused "connects cleanly, no internet").
+- **Skywalk TX checksum offload (`RTL8188AirLayer.kext 0.33.0`)**: Overrode `IO80211InfraInterface::getHardwareAssists()` to return `0` so Skywalk software-finalizes TCP/UDP checksums in-place via `_pkt_copy_from_mbuf` before `txAction`.
+- **Fast RF-only off-channel hop & `radioOffchState_` cleanup (`TahoeRealtekWiFi.kext` build `70`)**: Switched normal `radio88EAwdlOffch` hops from full `rtwn_set_chan()` (`~44.5 ms`) to `rtwn_rf_write(R92C_RF_CHNLBW)` and cleared `radioOffchState_` on disconnect, warm `radioJoin`/`radioLeave`, and `offch(0)` when not linked.
 
 ---
 
-## 4. 2.4 GHz Channel 6 AWDL Bubble & MCC Behavior
+## 3. Bluetooth Audio Plane (`CSR8510USBConfig.kext` + `BlueToolFixup` + `Lilu`)
 
-Unlike dual-band adapters (`RTL8821CU` / `RTL8814AU`) that use 5 GHz AWDL social channel `149` or `44`, the **RTL8188EUS** is strictly **2.4 GHz-only**:
+This project uses a budget `0A12:0001` (`bcdDevice = 0x0134`, Firmware `v3164`) **BlueCore4-ROM Bluetooth 2.0 + EDR** dongle specifically for **wireless headphones and speakers** (classic Bluetooth A2DP / AVRCP audio).
 
-1. **Social channel selection (`rtlawdl_ch=6`)**: Forces AWDL parking/social slots onto 2.4 GHz Channel 6 (`2437 MHz`) instead of 5 GHz Channel 149.
-2. **2.4 GHz bubble bypass (`rtlawdl_2g_bubble=1`)**: By default, Apple's `IO80211` AWDL router checks `isPeerRoutable` and drops peers heard only on 2.4 GHz (`"Peer discovered(on 2.4GHz only) and is outside bubble"`). `rtlawdl_2g_bubble=1` permits 2.4 GHz-only peers to remain routable.
-3. **Why setting your router to Channel 6 matters**:
-   - If your Mac is associated with a 2.4 GHz AP on Channel 1 or 11 while `rtlawdl_ch=6` is active, `rtlawdl_mcc=1` must repeatedly send PM null frames, hold TX queues, retune the single RF synthesizer to Channel 6 for AWDL windows, and retune back. That adds latency and causes packet loss on a single-band USB radio.
-   - Configuring your home 2.4 GHz Wi-Fi AP to **Channel 6 (20 MHz)** puts both the infrastructure BSS and the AWDL social channel on the exact same frequency, avoiding off-channel retunes during AirDrop sessions.
+### 3.1 Verified `CSR8510USBConfig.kext` (`v0.3.3`) Patches for `bcdDevice = 0x0134`
+1. **USB configuration & Isoch alt limit**: Configures the USB device and avoids selecting unsupported Isochronous alt settings (these clones only expose alt settings `0..2`).
+2. **Non-fatal `HCI_Read_Local_Extended_Features`**: Patches `initCmdReadLocalExtendedFeaturesCB()` in `bluetoothd` so `0x01 Unknown HCI Command` errors on BT 2.0 + EDR controllers are treated as non-fatal (`status = 0`), allowing initialization to finish instead of crash-looping.
+3. **HCI control `bmRequestType` fix (`0x21 -> 0x20`)**: Patches `OI_HciIfc_SendCommand_USB` so control endpoint 0 does not stall with `0xe00002d6` 5-second timeouts.
+
+### 3.2 Sleep / Wake Recovery
+After multiple sleep/wake cycles that power-cycle the USB port, `bluetoothd` can get stuck blinking "Searching..." with `OI_HCIIfc_SendHciCommand failed (status=1205)`. Running `sudo killall bluetoothd` immediately restores Bluetooth audio.
+
+---
+
+## 4. Why AirDrop Does Not Work Here (and Optional Genuine BT 4.0 Notes)
+
+AirDrop requires **two** radios in sequence:
+1. **BLE (Bluetooth 4.0+ Low Energy)**: `bluetoothd` / `sharingd` broadcast and scan Apple Continuity advertisements to discover nearby devices and trigger `awdl0`.
+2. **AWDL (`awdl0` / Wi-Fi)**: Brings up a direct peer-to-peer Wi-Fi link for mDNS, TLS, and file payloads (preferring 5 GHz channels `149` or `44`).
+
+On the hardware this repo targets:
+- **No BLE in silicon**: The `0A12:0001` (`bcdDevice = 0x0134`) clone is **Bluetooth 2.0 + EDR** only. It cannot send or receive BLE advertisements at all, so modern AirDrop discovery never triggers regardless of proximity or software patches.
+- **2.4 GHz-only Wi-Fi**: RTL8188EUS has no 5 GHz radio, and enabling `rtlawdl=1` on Tahoe `25G450` stalled RTL8188EUS RX during early `awdl0` setup (`RTWDiagRXAggregates` froze after initial port/channel setup, leading to `RTWDiagScanBeaconFrames = 0` and "No Networks").
+- **Recommended daily-driver boot-args**: `rtlair=2 rtlairtrust=<build>` (keep `rtlawdl=1` off).
+- **Recommended AirDrop alternative without new hardware**: **[LocalSend](https://localsend.org/)** over normal Wi-Fi or Ethernet.
+
+### Optional Notes for Genuine CSR8510 A10 (`bcdDevice = 0x8891`, BT 4.0 BLE)
+Only if you replace the BT 2.0 clone with a **genuine BT 4.0+ BLE CSR8510 A10 (`bcdDevice = 0x8891`)**:
+- `bluetoothd` defaults `SupportsMultipleAdvertising` to `true` for `THIRD_PARTY_DONGLE`. Genuine CSR8510 A10 hardware only exposes a single BLE advertising instance and rejects `LE_InitMultipleAdvertising` with `0x0098` (`712`), causing `LE_SetScanEnable` to fail with `0x0C Command Disallowed`.
+- `bluetooth-csr8510/install_csr8510_airdrop.sh` installs the non-invasive LaunchDaemon [`bluetooth-csr8510/com.rtl8188eus.csr8510-airdrop-ble.plist`](../bluetooth-csr8510/com.rtl8188eus.csr8510-airdrop-ble.plist), which writes `com.apple.MobileBluetooth.debug` → `LE` → `SupportsMultipleAdvertising = false` at boot.
+- For reliable native AirDrop, pair a real BLE dongle with a dual-band 5 GHz USB Wi-Fi adapter supported by this driver stack (`RTL8821CU` / `RTL8814AU`).
 
 ---
 
@@ -115,5 +109,5 @@ Unlike dual-band adapters (`RTL8821CU` / `RTL8814AU`) that use 5 GHz AWDL social
 - **Local build**: `./build-all.sh` auto-detects `uname -r` (`22.*` → Ventura AirLayer, `25.*` → Tahoe AirLayer), or accepts `--all`, `--ventura`, `--tahoe`.
 - **CI build**: [`.github/workflows/build-macos.yml`](../.github/workflows/build-macos.yml) builds all kexts, `rtwradio`, and `bluetooth-csr8510/` on Intel macOS (`macos-15-intel`) and packages signed `.zip` archives using `ditto -c -k --sequesterRsrc --keepParent` so kext executable permissions and ad-hoc signatures remain intact.
 - **Runtime diagnostics**:
-  - `bluetooth-csr8510/bt_airdrop_diag.sh` (USB IDs, loaded kexts, `com.apple.MobileBluetooth.debug` `LE` / `HCITraces`, NVRAM keys, `awdl0`, and `bluetoothd`/`sharingd` logs)
+  - `bluetooth-csr8510/bt_airdrop_diag.sh` (USB IDs, loaded kexts, `com.apple.MobileBluetooth.debug` `LE` / `HCITraces`, NVRAM keys, and `bluetoothd` logs)
   - `Release/rtwradio status | channels | scan | results`

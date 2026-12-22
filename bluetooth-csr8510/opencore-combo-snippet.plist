@@ -50,7 +50,7 @@
 				<key>BundlePath</key>
 				<string>CSR8510USBConfig.kext</string>
 				<key>Comment</key>
-				<string>Configures CSR8510 A10 (0A12:0001, class 224) USB device on macOS 12+ so IOUSBHostInterface nodes spawn for bluetoothd</string>
+				<string>Enables classic BT 2.0 + EDR audio on budget CSR8510 clones (0A12:0001, bcdDevice 0x0134; no BLE/AirDrop) on macOS 12+</string>
 				<key>Enabled</key>
 				<true/>
 				<key>ExecutablePath</key>
@@ -104,7 +104,7 @@
 				<key>BundlePath</key>
 				<string>RTL8188AirLayer.kext</string>
 				<key>Comment</key>
-				<string>macOS 26 Tahoe (Darwin 25.x, or 14/15 rebuilt with gen_io80211.py). Set Enabled=true on Tahoe (or 14/15).</string>
+				<string>macOS 26 Tahoe (Darwin 25.x, or 14/15 rebuilt with gen_io80211.py) native Wi-Fi layer. Set Enabled=true on Tahoe (Enabled=false on Ventura).</string>
 				<key>Enabled</key>
 				<false/>
 				<key>ExecutablePath</key>
@@ -125,13 +125,13 @@
 			<key>7C436110-AB2A-4BBB-A880-FE41995C9F82</key>
 			<dict>
 				<key>#boot-args-note</key>
-				<string>Replace &lt;build&gt; with output of `sw_vers -buildVersion` (e.g. 22G120 for Ventura 13.7.x, 25G342 for Tahoe 26.7.3). For best 2.4 GHz AirDrop reliability, set your router 2.4 GHz Wi-Fi to Channel 6.</string>
+				<string>Replace &lt;build&gt; with output of `sw_vers -buildVersion` (e.g. 25G450 for Tahoe 26.7.5, 22G120 for Ventura 13.7.x). Do NOT add rtlawdl=1 on RTL8188EUS + BT 2.0 clones: AirDrop requires BLE hardware and early awdl0 init can stall RTL8188EUS RX.</string>
 				<key>#boot-args-ventura-example</key>
-				<string>rtlair=2 rtlawdl=1 rtlawdl_tx=1 rtlawdl_mcc=1 rtlawdl_ch=6 rtlawdl_2g_bubble=1 rtlairtrust=22G120</string>
+				<string>rtlair=2 rtlairtrust=22G120</string>
 				<key>#boot-args-tahoe-example</key>
-				<string>rtlair=2 rtlawdl=1 rtlawdl_tx=1 rtlawdl_mcc=1 rtlawdl_ch=6 rtlawdl_2g_bubble=1 rtlairtrust=25G342</string>
+				<string>rtlair=2 rtlairtrust=25G450</string>
 				<key>boot-args</key>
-				<string>rtlair=2 rtlawdl=1 rtlawdl_tx=1 rtlawdl_mcc=1 rtlawdl_ch=6 rtlawdl_2g_bubble=1 rtlairtrust=&lt;build&gt;</string>
+				<string>rtlair=2 rtlairtrust=&lt;build&gt;</string>
 				<key>bluetoothExternalDongleFailed</key>
 				<data>
 				AA==

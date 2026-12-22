@@ -108,7 +108,8 @@ vtable slots or class sizes changed):
 | `rtlawdl_ratemax=N` | Cap the AWDL data rate (index into 6/12/24/36/48/54/65 Mb/s; capped `<= 4` on 2.4 GHz-only) |
 | `rtlairtrust=<build>` | Start on a macOS build not yet in `Tools/airlayer_builds.txt` |
 
+> **Recommended daily-driver config on RTL8188EUS + BT 2.0 clones:** use `rtlair=2 rtlairtrust=<build>` only and keep `rtlawdl=1` disabled. Budget `0A12:0001` (`bcdDevice = 0x0134`) Bluetooth clones have no BLE radio (so native AirDrop discovery cannot work), and early `awdl0` initialization can stall RTL8188EUS RX.
+
 ## Status
 
-Adapted for single-band 2.4 GHz radios (RTL8188EUS `2357:010C`) alongside
-dual-band radios (originally tested on macOS 26.7.3 `25G342` with RTL8821CU).
+Verified for native 2.4 GHz Wi-Fi on macOS 26.7.5 (`25G450`) with RTL8188EUS (`2357:010C`, `RTL8188AirLayer.kext 0.33.0` + `TahoeRealtekWiFi.kext`). AirDrop / AWDL remains experimental and is **not** supported with BT 2.0 clones that lack BLE. Originally adapted from dual-band testing on macOS 26.7.3 (`25G342`) with RTL8821CU.
