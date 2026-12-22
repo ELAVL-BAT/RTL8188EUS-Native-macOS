@@ -1513,6 +1513,7 @@ justcleanup:
 			break;
 		}
 		ni->ni_rsn_supp_state = RSNA_SUPP_INITIALIZE;
+		ni->ni_port_valid = 0;
 		ni->ni_assoc_fail = 0;
 		if (ic->ic_flags & IEEE80211_F_RSNON)
 			ieee80211_crypto_clear_groupkeys(ic);
@@ -1527,6 +1528,7 @@ justcleanup:
 		ni->ni_associd = 0;
 		ni->ni_rstamp = 0;
 		ni->ni_rsn_supp_state = RSNA_SUPP_INITIALIZE;
+		ni->ni_port_valid = 0;
 		if (ic->ic_flags & IEEE80211_F_RSNON)
 			ieee80211_crypto_clear_groupkeys(ic);
 		switch (ostate) {
@@ -1578,6 +1580,7 @@ justcleanup:
 		if (ostate == IEEE80211_S_RUN)
 			ieee80211_check_wpa_supplicant_failure(ic, ni);
 		ni->ni_rsn_supp_state = RSNA_SUPP_INITIALIZE;
+		ni->ni_port_valid = 0;
 		if (ic->ic_flags & IEEE80211_F_RSNON)
 			ieee80211_crypto_clear_groupkeys(ic);
 		switch (ostate) {
@@ -1627,6 +1630,7 @@ justcleanup:
 		}
 		break;
 	case IEEE80211_S_ASSOC:
+		ni->ni_port_valid = 0;
 		switch (ostate) {
 		case IEEE80211_S_INIT:
 		case IEEE80211_S_SCAN:

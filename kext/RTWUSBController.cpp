@@ -67,14 +67,17 @@ bool RTWUSBController::authorized() const {
     return attached_&&running_&&radioReady_&&joinRequested_&&present_&&!sleeping_&&!dfsTXBlocked()&&usbError_ == kIOReturnSuccess&&!core_.core_error&&core_.sc_ic.ic_state == IEEE80211_S_RUN&&core_.sc_ic.ic_bss&&(family_==RTW_WIFI_RTL8188EU||uses88FirmwareRate())&&core_.sc_ic.ic_bss->ni_port_valid;
 }
 bool RTWUSBController::setLinkStatus(UInt32 state, const IONetworkMedium *medium, UInt64 speed, OSData *data) {
+    const bool suppressRawNetif = radioDataHook_ != nullptr || airLayerDummyNetif_;
     const bool linkActive=(state&kIONetworkLinkActive)&&authorized();
-    if ((state & kIONetworkLinkActive) && (!authorized() || radioDataHook_)) {
+    if ((state & kIONetworkLinkActive) && (!authorized() || suppressRawNetif)) {
         state = kIONetworkLinkValid; medium = nullptr; speed = 0;
     }
     bool result=super::setLinkStatus(state, medium, speed, data);
     if(linkActive){
         cancelWpaRecovery();wpaRecovery_.state=WPARecoveryAuthorized;
-        if(auto*queue=getOutputQueue())queue->start();
+        if(!suppressRawNetif){
+            if(auto*queue=getOutputQueue())queue->start();
+        }
     }
     return result;
 }
@@ -2014,7 +2017,7 @@ IOReturn RTWUSBController::gated(OSObject*object,void*operation,void*a,void*,voi
     case Output:{
         auto*call=static_cast<OutputCall*>(a);mbuf_t packet=call->packet;
         call->consumed=true;
-        if(s->stopping_||!s->authorized()||!packet){
+        if(s->stopping_||!s->authorized()||!packet||s->radioDataHook_||s->airLayerDummyNetif_){
             if(packet){mbuf_freem(packet);++s->txLinkDrops_;}
             return kIOReturnOutputDropped;
         }
@@ -2157,7 +2160,9 @@ bool RTWUSBController::start(IOService*provider) {
     if(!lifecycleLock_||!loop_||!completionLock_||!cleanupCall_){reportStartStage("locks-workloop",kIOReturnNoMemory);releasePlatform();return false;}
     if(!super::start(provider)){reportStartStage("network-super-start",kIOReturnError);releasePlatform();return false;}
     // Immutable identity is published once, independently of periodic counters.
-    setProperty("RTWDiagDriverBuild",(unsigned long long)70,64);
+    setProperty("RTWDiagDriverBuild",(unsigned long long)71,64);
+    uint32_t rtlair = 0;
+    airLayerDummyNetif_ = PE_parse_boot_argn("rtlair", &rtlair, sizeof(rtlair)) && rtlair >= 2;
     usb_=OSDynamicCast(IOUSBHostInterface,provider);
     if(!usb_||!usb_->open(this)){reportStartStage("usb-open",kIOReturnNotOpen);releasePlatform();super::stop(provider);markTeardownReady();return false;}
     usbOpened_=present_=true;
@@ -2793,8 +2798,10 @@ IOReturn RTWUSBController::radioJoin(struct rtl_radio_join *join) {
         radioOffchState_ = 0; radioOffchChannel_ = 0;
         cancelWpaRecovery();
         resetRateControl();
-        if (core_.sc_ic.ic_state > IEEE80211_S_SCAN)
+        if (core_.sc_ic.ic_state > IEEE80211_S_SCAN) {
+            if (core_.sc_ic.ic_bss) core_.sc_ic.ic_bss->ni_port_valid = 0;
             ieee80211_new_state(&core_.sc_ic, IEEE80211_S_SCAN, -1);
+        }
         eraseProfile();
     } else {
         quiesce(true);
@@ -2915,8 +2922,10 @@ IOReturn RTWUSBController::radioLeave() {
         radioOffchState_ = 0; radioOffchChannel_ = 0;
         cancelWpaRecovery();
         resetRateControl();
-        if (core_.sc_ic.ic_state > IEEE80211_S_SCAN)
+        if (core_.sc_ic.ic_state > IEEE80211_S_SCAN) {
+            if (core_.sc_ic.ic_bss) core_.sc_ic.ic_bss->ni_port_valid = 0;
             ieee80211_new_state(&core_.sc_ic, IEEE80211_S_SCAN, -1);
+        }
         eraseProfile();
         browseScanComplete_ = true;
         super::setLinkStatus(kIONetworkLinkValid);
@@ -2958,7 +2967,7 @@ void RTWUSBController::radioLinkRefresh() {
     /* ABI rule: while the data hook owns RX, en2 reports its link inactive so
      * macOS does not route traffic through it behind the layer's back. */
     if (!netif_) return;
-    if (radioDataHook_)
+    if (radioDataHook_ || airLayerDummyNetif_)
         setLinkStatus(kIONetworkLinkValid);
     else if (authorized())
         setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive);

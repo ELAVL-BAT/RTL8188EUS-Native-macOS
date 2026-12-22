@@ -343,6 +343,7 @@ private:
      * drives through callPlatformFunction. Runs on the controller gate. */
     rtl_radio_rx_fn radioDataHook_ = nullptr;
     void *radioDataHookCtx_ = nullptr;
+    bool airLayerDummyNetif_ = false;
     rtl_radio_awdl_rx_fn radioAwdlHook_ = nullptr;
     void *radioAwdlHookCtx_ = nullptr;
     bool radioABIAdmits() const;

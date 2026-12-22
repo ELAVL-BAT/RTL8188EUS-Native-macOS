@@ -2300,6 +2300,14 @@ ieee80211_recv_auth(struct ieee80211com *ic, mbuf_t m,
         return;
     }
     wh = mtod(m, struct ieee80211_frame *);
+    if (ic->ic_opmode == IEEE80211_M_STA &&
+        (ic->ic_bss == NULL ||
+         !IEEE80211_ADDR_EQ(wh->i_addr1, ic->ic_myaddr) ||
+         !IEEE80211_ADDR_EQ(wh->i_addr2, ic->ic_bss->ni_bssid) ||
+         !IEEE80211_ADDR_EQ(wh->i_addr3, ic->ic_bss->ni_bssid))) {
+        ic->ic_stats.is_rx_mgtdiscard++;
+        return;
+    }
     frm = (const u_int8_t *)&wh[1];
     
     algo   = LE_READ_2(frm); frm += 2;
@@ -2706,6 +2714,13 @@ ieee80211_recv_assoc_resp(struct ieee80211com *ic, mbuf_t m,
         return;
     }
     wh = mtod(m, struct ieee80211_frame *);
+    if (ic->ic_bss == NULL ||
+        !IEEE80211_ADDR_EQ(wh->i_addr1, ic->ic_myaddr) ||
+        !IEEE80211_ADDR_EQ(wh->i_addr2, ic->ic_bss->ni_bssid) ||
+        !IEEE80211_ADDR_EQ(wh->i_addr3, ic->ic_bss->ni_bssid)) {
+        ic->ic_stats.is_rx_mgtdiscard++;
+        return;
+    }
     frm = (const u_int8_t *)&wh[1];
     efrm = mtod(m, u_int8_t *) + mbuf_len(m);
     
@@ -2914,6 +2929,15 @@ ieee80211_recv_deauth(struct ieee80211com *ic, mbuf_t m,
         return;
     }
     wh = mtod(m, struct ieee80211_frame *);
+    if (ic->ic_opmode == IEEE80211_M_STA &&
+        (ic->ic_state < IEEE80211_S_AUTH || ic->ic_bss == NULL ||
+         !IEEE80211_ADDR_EQ(wh->i_addr2, ic->ic_bss->ni_bssid) ||
+         !IEEE80211_ADDR_EQ(wh->i_addr3, ic->ic_bss->ni_bssid) ||
+         (!IEEE80211_ADDR_EQ(wh->i_addr1, ic->ic_myaddr) &&
+          !IEEE80211_IS_MULTICAST(wh->i_addr1)))) {
+        ic->ic_stats.is_rx_mgtdiscard++;
+        return;
+    }
     frm = (const u_int8_t *)&wh[1];
     
     reason = LE_READ_2(frm);
@@ -2980,6 +3004,15 @@ ieee80211_recv_disassoc(struct ieee80211com *ic, mbuf_t m,
         return;
     }
     wh = mtod(m, struct ieee80211_frame *);
+    if (ic->ic_opmode == IEEE80211_M_STA &&
+        (ic->ic_state < IEEE80211_S_AUTH || ic->ic_bss == NULL ||
+         !IEEE80211_ADDR_EQ(wh->i_addr2, ic->ic_bss->ni_bssid) ||
+         !IEEE80211_ADDR_EQ(wh->i_addr3, ic->ic_bss->ni_bssid) ||
+         (!IEEE80211_ADDR_EQ(wh->i_addr1, ic->ic_myaddr) &&
+          !IEEE80211_IS_MULTICAST(wh->i_addr1)))) {
+        ic->ic_stats.is_rx_mgtdiscard++;
+        return;
+    }
     frm = (const u_int8_t *)&wh[1];
     
     reason = LE_READ_2(frm);
