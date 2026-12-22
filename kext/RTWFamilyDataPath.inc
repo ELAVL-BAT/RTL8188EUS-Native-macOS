@@ -36,10 +36,13 @@ rtw_packet_error RTWUSBController::decodeUSBFrame(rtw_rx_iterator*it,
     rtw_92c_rx_frame old{};
     auto result=rtw_92c_rx_next(it,1,&old);
     if(result!=RTW_PACKETS_OK)return result;
-    /* Normalize gen1's separate HT indicator into the common HW-rate range;
-     * live HT20/chain admission is checked after structural aggregate QA. */
+    /* RTL8188EU RXDW3[5:0] (rxmcs) already encodes HT MCS0..7 in the unified
+     * HW-rate range (12..19, DESC_RATE_MCS0 = 0x0c) when RXDW3[6] (rxht) is set.
+     * Only offset 0-based HT indices (< 12) so 12..19 are not shifted to 24..31
+     * and rejected by acceptsLegacyReceiveRate() on 1T1R hardware. */
     out->payload=old.packet;
-    if(old.ht&&!old.report_type)out->payload.rate_index=(uint8_t)(12U+old.packet.rate_index);
+    if(old.ht&&!old.report_type&&old.packet.rate_index<12U)
+        out->payload.rate_index=(uint8_t)(12U+old.packet.rate_index);
     out->report_is_c2h=old.report_type!=0;
     out->security_code=old.security_code;out->sw_decrypt_required=old.sw_decrypt_required;
     *reportType=old.report_type;return RTW_PACKETS_OK;
