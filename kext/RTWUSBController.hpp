@@ -246,6 +246,8 @@ private:
     bool radioReady_ = false, joinRequested_ = false, sleeping_ = false;
     bool userRadioDisabled_ = false;
     bool browseScanComplete_ = false;
+    uint64_t scanStartRXAggregates_ = 0;
+    uint32_t zeroRXScanStreak_ = 0;
     bool stopping_ = false, powerManaged_ = false, retainedForPending_ = false;
     bool powerRegistrationAttempted_ = false;
     IOReturn powerRegistrationResult_ = kIOReturnNotReady;

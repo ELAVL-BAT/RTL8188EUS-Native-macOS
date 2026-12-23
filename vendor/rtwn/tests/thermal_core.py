@@ -27,6 +27,7 @@ prelude = r"""
 #define DPRINTF(x) do {} while (0)
 #define DPRINTFN(n,x) do {} while (0)
 #include "vendor/rtwn/r92creg.h"
+#define RTWN_CHIP_88E 0x20
 #define RTWN_CHIP_92E 0x40
 struct rtwn_softc {
     uint32_t chip = RTWN_CHIP_92E, raw = 0, written = 0;
@@ -68,29 +69,31 @@ static void sample(uint32_t chip, int before, uint32_t raw, int after,
             "read phase uses the chipset thermal register");
 }
 int main() {
-    sample(RTWN_CHIP_92E, 0, (45U << 10) | 0x18U, 45, 0,
-           "92E temperature is the six-bit field at bits 15:10");
-    for (unsigned low = 0; low < 32; ++low)
-        sample(RTWN_CHIP_92E, 45, (45U << 10) | low, 45, 0,
-               "92E low control bits do not change temperature");
-    sample(RTWN_CHIP_92E, 40, (44U << 10) | 0x18U, 40, 0,
-           "92E increase of four units does not recalibrate");
-    sample(RTWN_CHIP_92E, 40, (45U << 10) | 0x18U, 45, 1,
-           "92E increase above four units recalibrates");
-    sample(RTWN_CHIP_92E, 40, (36U << 10) | 0x18U, 40, 0,
-           "92E decrease of four units does not recalibrate");
-    sample(RTWN_CHIP_92E, 40, (35U << 10) | 0x18U, 35, 1,
-           "92E decrease above four units recalibrates");
-    sample(RTWN_CHIP_92E, 45, 0x18U, 45, 0,
-           "92E zero temperature is ignored even when control bits are set");
-    sample(RTWN_CHIP_92E, 63, (63U << 10) | 0x18U, 63, 0,
-           "92E accepts the full six-bit temperature range");
+    for (unsigned chip : {unsigned(RTWN_CHIP_88E), unsigned(RTWN_CHIP_92E)}) {
+        sample(chip, 0, (45U << 10) | 0x18U, 45, 0,
+               "gen2 temperature is the six-bit field at bits 15:10");
+        for (unsigned low = 0; low < 32; ++low)
+            sample(chip, 45, (45U << 10) | low, 45, 0,
+                   "gen2 low control bits do not change temperature");
+        sample(chip, 40, (44U << 10) | 0x18U, 40, 0,
+               "gen2 increase of four units does not recalibrate");
+        sample(chip, 40, (45U << 10) | 0x18U, 45, 1,
+               "gen2 increase above four units recalibrates");
+        sample(chip, 40, (36U << 10) | 0x18U, 40, 0,
+               "gen2 decrease of four units does not recalibrate");
+        sample(chip, 40, (35U << 10) | 0x18U, 35, 1,
+               "gen2 decrease above four units recalibrates");
+        sample(chip, 45, 0x18U, 45, 0,
+               "gen2 zero temperature is ignored even when control bits are set");
+        sample(chip, 63, (63U << 10) | 0x18U, 63, 0,
+               "gen2 accepts the full six-bit temperature range");
+    }
     sample(0, 0, (45U << 10) | 13U, 13, 0,
            "gen1 retains its low-five-bit temperature field");
     sample(0, 13, 14U, 13, 0, "gen1 retains one-unit threshold");
     sample(0, 13, 15U, 15, 1, "gen1 still recalibrates above one unit");
     sample(0, 13, 0U, 13, 0, "gen1 zero reading is ignored");
-    for (unsigned chip : {0U, unsigned(RTWN_CHIP_92E)}) {
+    for (unsigned chip : {0U, unsigned(RTWN_CHIP_88E), unsigned(RTWN_CHIP_92E)}) {
         rtwn_softc s;
         s.chip = chip;
         rtwn_temp_calib(&s);

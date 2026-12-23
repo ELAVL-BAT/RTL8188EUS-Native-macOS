@@ -435,7 +435,7 @@ rtwn_fw_cmd(struct rtwn_softc *sc, uint8_t id, const void *buf, int len)
 
 	if (sc == NULL || sc->fwcur < 0 || sc->fwcur >= R92C_H2C_NBOX)
 		return (EINVAL);
-	gen2 = (sc->chip & RTWN_CHIP_92E) != 0;
+	gen2 = (sc->chip & (RTWN_CHIP_88E | RTWN_CHIP_92E)) != 0;
 	if (len < 0 || len > (gen2 ? 7 : 5) || (len != 0 && buf == NULL))
 		return (EINVAL);
 	if ((error = rtwn_io_error(sc)) != 0)
@@ -1177,7 +1177,7 @@ void
 rtwn_calib(struct rtwn_softc *sc)
 {
 
-	if (sc->avg_pwdb != -1) {
+	if (sc->avg_pwdb != -1 && !(sc->chip & RTWN_CHIP_88E)) {
 		DPRINTFN(3, ("sending RSSI command avg=%d\n", sc->avg_pwdb));
 
 		/* Indicate Rx signal strength to FW for rate adaptation. */
@@ -3365,11 +3365,11 @@ rtwn_temp_calib(struct rtwn_softc *sc)
 {
 	int temp, t_meter_reg, t_meter_val, threshold = 1;
 
-	if (sc->chip & RTWN_CHIP_92E) {
+	if (sc->chip & (RTWN_CHIP_88E | RTWN_CHIP_92E)) {
 		t_meter_reg = R92E_RF_T_METER;
 		t_meter_val = 0x37cf8;
-		/* RTL8192EU uses the gen2 six-bit meter. FreeBSD r92eu selects
-		 * r88e_temp_read and a four-unit calibration threshold. */
+		/* RTL8188EU and RTL8192EU use the gen2 six-bit meter. FreeBSD
+		 * r92eu selects r88e_temp_read and a four-unit calibration threshold. */
 		threshold = 4;
 	} else {
 		t_meter_reg = R92C_RF_T_METER;
@@ -3386,7 +3386,7 @@ rtwn_temp_calib(struct rtwn_softc *sc)
 
 	/* Read measured temperature. */
 	temp = rtwn_rf_read(sc, 0, t_meter_reg);
-	if (sc->chip & RTWN_CHIP_92E)
+	if (sc->chip & (RTWN_CHIP_88E | RTWN_CHIP_92E))
 		temp = (temp >> 10) & 0x3f;
 	else
 		temp &= 0x1f;

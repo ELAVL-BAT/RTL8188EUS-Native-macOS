@@ -394,6 +394,10 @@ rtwlegacy_r88e_power_on(struct rtwn_softc *sc)
 	    urtwn_read_2(sc, R92C_APS_FSMCO) &
 	    ~(R92C_APS_FSMCO_AFSM_HSUS | R92C_APS_FSMCO_AFSM_PCIE));
 
+	if (g88eBootRegsSaved) {
+		urtwn_write_1(sc, 0xfe10, g88eFe10 & ~0x10u);
+	}
+
 	/* Auto enable WLAN. */
 	urtwn_write_2(sc, R92C_APS_FSMCO,
 	    urtwn_read_2(sc, R92C_APS_FSMCO) | R92C_APS_FSMCO_APFM_ONMAC);
@@ -421,6 +425,12 @@ rtwlegacy_r88e_power_on(struct rtwn_softc *sc)
 	    R92C_CR_TXDMA_EN | R92C_CR_RXDMA_EN | R92C_CR_PROTOCOL_EN |
 	    R92C_CR_SCHEDULE_EN | R92C_CR_ENSEC | R92C_CR_CALTMR_EN;
 	urtwn_write_2(sc, R92C_CR, reg);
+
+	/* Clear RXDMA_STOP (R92C_RXPKT_NUM bit 18) and TXPAUSE left set by
+	 * rtwLegacyEUPowerOff() so cold restarts and sleep/wake resume RX/MGNT. */
+	urtwn_write_4(sc, R92C_RXPKT_NUM,
+	    urtwn_read_4(sc, R92C_RXPKT_NUM) & ~0x00040000U);
+	urtwn_write_1(sc, R92C_TXPAUSE, 0x00);
 
 	if (g88eBootRegsSaved) {
 		urtwn_write_1(sc, 0xfe10, g88eFe10 & ~0x10u);
@@ -581,6 +591,11 @@ rtw92eu_power_on(struct rtwn_softc *sc)
 	    R92C_CR_TXDMA_EN | R92C_CR_RXDMA_EN | R92C_CR_PROTOCOL_EN |
 	    R92C_CR_SCHEDULE_EN | R92C_CR_ENSEC | R92C_CR_CALTMR_EN;
 	urtwn_write_2(sc, R92C_CR, reg);
+	/* Clear RXDMA_STOP (R92C_RXPKT_NUM bit 18) and TXPAUSE left set by
+	 * rtwLegacyEUPowerOff() so cold restarts and sleep/wake resume RX/MGNT. */
+	urtwn_write_4(sc, R92C_RXPKT_NUM,
+	    urtwn_read_4(sc, R92C_RXPKT_NUM) & ~0x00040000U);
+	urtwn_write_1(sc, R92C_TXPAUSE, 0x00);
 	return rtwn_io_error(sc);
 }
 

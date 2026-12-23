@@ -60,6 +60,16 @@ int main() {
           assert(rtw92eu_mac_init(&s)==EIO);assert(rtw92eu_bb_init(&s)==EIO);
           assert(rtw92eu_aggr_init(&s,true)==EIO);assert(t.writes.empty()); }
     }
+    { Trace t;t.regs[R92C_RXPKT_NUM]=0x00020000U;
+      auto s=legacyContext(t,RTWN_CHIP_88E);
+      assert(rtwLegacyPowerOffChecked(&s)==0);
+      assert((t.regs[R92C_RXPKT_NUM]&0x00040000U)!=0);
+      assert(t.regs[R92C_TXPAUSE]==0x7f);
+      t.writes.clear();
+      assert(rtw92eu_power_on(&s)==0);
+      assert((t.regs[R92C_RXPKT_NUM]&0x00040000U)==0);
+      assert(t.regs[R92C_TXPAUSE]==0x00);
+      assert(wrote(t,R92C_TXPAUSE,1,0x00)); }
     { Trace t;auto s=legacyContext(t,0);assert(rtw92eu_power_on(&s)==EINVAL);assert(t.writes.empty()); }
     puts("Legacy CU/88E HAL: actual power, manual LLT/DMA, MAC/BB, aggregation, firmware and error traces passed");
 }

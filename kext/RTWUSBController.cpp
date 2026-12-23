@@ -359,6 +359,15 @@ int RTWUSBController::scanComplete(ieee80211com*ic) {
     s->scanDiag_.state=rtw::ScanDiagnosticState::Complete;
     s->scanDiag_.lastError=0;
     s->publishScanDiagnostics();
+    if(s->scanDiag_.hops>=11U){
+        if(s->rxDiag_.aggregates>s->scanStartRXAggregates_)
+            s->zeroRXScanStreak_=0;
+        else if(++s->zeroRXScanStreak_>=2U){
+            s->zeroRXScanStreak_=0;
+            s->quiesce(false);
+            return 1;
+        }
+    }
     /* Radio ABI: a scan that ended idle returns the radio to its parked
      * channel (rtlRadioSetChannel semantics). Best effort; the next sweep
      * re-parks anyway. */
@@ -1527,6 +1536,7 @@ void RTWUSBController::quiesce(bool erase) {
     if(stopping_)return;
     stopping_=true;radioReady_=false;enabled_=false;lastBeaconMs_=0;
     radioOffchState_=0;radioOffchChannel_=0;
+    zeroRXScanStreak_=0;scanStartRXAggregates_=rxDiag_.aggregates;
     clearCcxSources();
     rtw_signal_reset(&signal_);
     cancelWpaRecovery();
@@ -1830,6 +1840,10 @@ void RTWUSBController::publishScanDiagnostics() {
     publish("RTWDiagScanCacheBSS24",bss24);publish("RTWDiagScanCacheBSS5",bss5);
     publish("RTWDiagScanCacheBSSUnknown",bssUnknown);publish("RTWDiagScanCacheBSSVisited",visited);
     publish("RTWDiagScanCacheBSSTruncated",node?1:0);
+    publish("RTWDiagRXAggregates",rxDiag_.aggregates);
+    publish("RTWDiagRXBytes",rxDiag_.bytes);
+    publish("RTWDiagRXErrors",rxErrors_);
+    publish("RTWDiagCoreError",(uint64_t)(unsigned)core_.core_error);
 }
 void RTWUSBController::publishWpaDiagnostics() {
     /* Called under the control gate. Publish scalar progress only: no SSID,
@@ -2010,10 +2024,10 @@ IOReturn RTWUSBController::gated(OSObject*object,void*operation,void*a,void*,voi
     case Initialize:return s->initializePlatform();
     case Shutdown:s->shutdownPlatform();return kIOReturnSuccess;
     case TeardownReady:s->teardownReady_=true;s->scheduleDeferredCleanup();return kIOReturnSuccess;
-    case Enable:return s->userRadioDisabled_?kIOReturnSuccess:s->enableStation();
+    case Enable:return (s->userRadioDisabled_||s->airLayerDummyNetif_)?kIOReturnSuccess:s->enableStation();
     // IOEthernetInterface disables before a PM power drop. Preserve the
     // configured profile here; explicit LEAVE owns manual radio-off/erasure.
-    case Disable:s->quiesce(false);return kIOReturnSuccess;
+    case Disable:if(!s->airLayerDummyNetif_)s->quiesce(false);return kIOReturnSuccess;
     case Output:{
         auto*call=static_cast<OutputCall*>(a);mbuf_t packet=call->packet;
         call->consumed=true;
@@ -2160,7 +2174,7 @@ bool RTWUSBController::start(IOService*provider) {
     if(!lifecycleLock_||!loop_||!completionLock_||!cleanupCall_){reportStartStage("locks-workloop",kIOReturnNoMemory);releasePlatform();return false;}
     if(!super::start(provider)){reportStartStage("network-super-start",kIOReturnError);releasePlatform();return false;}
     // Immutable identity is published once, independently of periodic counters.
-    setProperty("RTWDiagDriverBuild",(unsigned long long)71,64);
+    setProperty("RTWDiagDriverBuild",(unsigned long long)72,64);
     uint32_t rtlair = 0;
     airLayerDummyNetif_ = PE_parse_boot_argn("rtlair", &rtlair, sizeof(rtlair)) && rtlair >= 2;
     usb_=OSDynamicCast(IOUSBHostInterface,provider);
@@ -2668,13 +2682,17 @@ IOReturn RTWUSBController::radioScanStart(const uint32_t *channels, const uint32
     };
     if (!running_) {
         IOReturn en = enableStation();
-        if (en == kIOReturnSuccess) applyScanFilter();
+        if (en == kIOReturnSuccess) {
+            scanStartRXAggregates_ = rxDiag_.aggregates;
+            applyScanFilter();
+        }
         return en;
     }
     if (core_.sc_ic.ic_state >= IEEE80211_S_AUTH && core_.sc_ic.ic_state < IEEE80211_S_RUN)
         return kIOReturnBusy;
     if (core_.sc_ic.ic_state == IEEE80211_S_RUN)
         return kIOReturnSuccess;
+    scanStartRXAggregates_ = rxDiag_.aggregates;
     ieee80211_begin_scan(&core_.sc_ic.ic_if);
     applyScanFilter();
     return rtwn_io_error(&core_) ? kIOReturnIOError : kIOReturnSuccess;
