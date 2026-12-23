@@ -2,6 +2,8 @@
 
 Native macOS Wi-Fi and classic Bluetooth audio stack for a **TP-Link RTL8188EUS** (`2357:010C`, 2.4 GHz 802.11n USB Wi-Fi) paired with a budget **CSR8510 clone** (`0A12:0001`, `bcdDevice = 0x0134`, BlueCore4-ROM Bluetooth 2.0 + EDR) on Intel Hackintosh systems. I put this together because I had a TP-Link dongle and a 50 cent Bluetooth adapter laying around and wanted to see if I could get them working natively on macOS.
 
+![macOS 26 Tahoe native Wi-Fi (RTL8188EUS) and Bluetooth audio (CSR8510 clone) working](Docs/poc-wifi-bt.png)
+
 ## What Works & Known Limitations
 
 | Feature | Status | Notes |
